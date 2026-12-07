@@ -30,16 +30,17 @@ class SettingsNotifier extends StateNotifier<AsyncValue<UserSettings>> {
   final Ref _ref;
 
   Future<void> _load() async {
-    final db = await _ref.read(databaseProvider.future);
-    state = AsyncValue.data(db.readSettings());
+    final result = await AsyncValue.guard(() async {
+      final db = await _ref.read(databaseProvider.future);
+      return db.readSettings();
+    });
+    if (mounted) state = result;
   }
 
   Future<void> save(UserSettings settings) async {
     final db = await _ref.read(databaseProvider.future);
     await db.saveSettings(settings);
     state = AsyncValue.data(settings);
-    _ref.invalidate(workDaysProvider);
-    _ref.invalidate(todayProvider);
     notifyLocalDataChanged();
   }
 
@@ -60,8 +61,11 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
   static const _uuid = Uuid();
 
   Future<void> _load() async {
-    final db = await _ref.read(databaseProvider.future);
-    state = AsyncValue.data(db.readAllDays());
+    final result = await AsyncValue.guard(() async {
+      final db = await _ref.read(databaseProvider.future);
+      return db.readAllDays();
+    });
+    if (mounted) state = result;
   }
 
   Future<void> refresh() => _load();
@@ -80,60 +84,70 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     return day;
   }
 
-  Future<String?> registerPunch({
+  Future<void> _pendingPunch = Future<void>.value();
+
+  Future<({TimeEntry? entry, String? error})> registerPunch({
     required TimeEntryType type,
     DateTime? at,
     EntryOrigin origin = EntryOrigin.automatic,
-  }) async {
+  }) {
+    final timestamp = at ?? DateTime.now();
+    final result = _pendingPunch.then(
+      (_) => _registerPunch(type, timestamp, origin),
+    );
+    _pendingPunch = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<({TimeEntry? entry, String? error})> _registerPunch(
+    TimeEntryType type,
+    DateTime at,
+    EntryOrigin origin,
+  ) async {
     final db = await _ref.read(databaseProvider.future);
     final calc = _ref.read(calcProvider);
     final settings = db.readSettings();
-    final now = at ?? DateTime.now();
-    final dayDate = DateTime(now.year, now.month, now.day);
-
+    final date = at.dateOnly;
     if (origin == EntryOrigin.automatic &&
-        dayDate.isAfter(DateTime.now().dateOnly)) {
-      return 'Não é possível registrar ponto em data futura.';
+        date.isAfter(DateTime.now().dateOnly)) {
+      return (
+        entry: null,
+        error: 'Não é possível registrar ponto em data futura.',
+      );
     }
 
-    if (db.isMonthClosed(dayDate.year, dayDate.month)) {
-      return 'Este mês está fechado. Reabra o mês para editar.';
+    final existing = origin == EntryOrigin.automatic
+        ? punchDayFor(
+            db.readAllDays(),
+            at,
+            allowOvernight: settings.allowOvernight,
+          )
+        : db.dayByDate(date);
+    final day =
+        existing ??
+        WorkDay(id: _uuid.v4(), date: date, status: DayStatusKind.normal);
+    if (db.isMonthClosed(day.date.year, day.date.month)) {
+      return (
+        entry: null,
+        error: 'Este mês está fechado. Reabra o mês para editar.',
+      );
     }
-
-    var day = await db.ensureDay(dayDate);
     final ordered = day.chronologicalEntries;
-    final lastType = ordered.isEmpty ? null : ordered.last.type;
-    final canStartAnotherBreak =
-        type == TimeEntryType.breakStart &&
-        day.phase == PunchPhase.needClockOut &&
-        lastType == TimeEntryType.breakEnd;
-    if (type == TimeEntryType.clockIn &&
-        day.entryOf(TimeEntryType.clockIn) != null) {
-      return 'Já existe uma entrada para esta jornada.';
-    }
-    if (type == TimeEntryType.breakStart &&
-        day.phase != PunchPhase.needBreakStart &&
-        !canStartAnotherBreak) {
-      return 'Finalize o intervalo atual antes de iniciar outro.';
-    }
-    if (type == TimeEntryType.breakEnd &&
-        day.phase != PunchPhase.needBreakEnd) {
-      return 'Não há intervalo em andamento para finalizar.';
-    }
-    if (type == TimeEntryType.clockOut &&
-        day.phase != PunchPhase.needClockOut) {
-      return 'A jornada ainda não está pronta para a saída.';
-    }
-    if (type == TimeEntryType.clockOut &&
-        day.entryOf(TimeEntryType.clockOut) != null) {
-      return 'A jornada já foi finalizada.';
+    if (ordered.isNotEmpty && at.isBefore(ordered.last.dateTime)) {
+      return (
+        entry: null,
+        error: 'O horário é anterior à última batida desta jornada.',
+      );
     }
 
     final entry = TimeEntry(
       id: _uuid.v4(),
       workDayId: day.id,
       type: type,
-      dateTime: now,
+      dateTime: at,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       origin: origin,
@@ -143,17 +157,16 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
       updated,
       allowOvernight: settings.allowOvernight,
     );
-    if (error != null) return error;
+    if (error != null) return (entry: null, error: error);
 
-    await db.upsertDay(updated);
-    await db.addAudit(
-      'entry_created',
-      detail: '${type.labelPt} às ${now.asBrTime}',
+    await db.upsertDay(
+      updated,
+      auditAction: 'entry_created',
+      auditDetail: '${type.labelPt} às ${at.asBrTime}',
     );
     await _load();
-    _ref.invalidate(todayProvider);
     notifyLocalDataChanged();
-    return null;
+    return (entry: entry, error: null);
   }
 
   Future<String?> updateEntryTime({
@@ -218,28 +231,30 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     return null;
   }
 
-  Future<TimeEntry?> deleteEntryById({
-    required String dayId,
-    required String entryId,
-  }) async {
-    final db = await _ref.read(databaseProvider.future);
-    final days = db.readAllDays();
-    final idx = days.indexWhere((d) => d.id == dayId);
-    if (idx < 0) return null;
-    final day = days[idx];
-    TimeEntry? entry;
-    for (final item in day.entries) {
-      if (item.id == entryId) { entry = item; break; }
-    }
-    if (entry == null) return null;
-    await db.upsertDay(day.copyWith(
-      entries: day.entries.where((e) => e.id != entryId).toList(),
-    ));
-    await db.addAudit('entry_deleted', detail: entry.type.labelPt);
-    await _load();
-    _ref.invalidate(todayProvider);
-    notifyLocalDataChanged();
-    return entry;
+  Future<TimeEntry?> undoPunch(TimeEntry entry) {
+    final result = _pendingPunch.then((_) async {
+      final db = await _ref.read(databaseProvider.future);
+      final days = db.readAllDays();
+      final day = days.where((day) => day.id == entry.workDayId).firstOrNull;
+      if (day == null || db.isMonthClosed(day.date.year, day.date.month)) {
+        return null;
+      }
+      final ordered = day.chronologicalEntries;
+      if (ordered.lastOrNull?.id != entry.id) return null;
+      await db.upsertDay(
+        day.copyWith(entries: ordered.sublist(0, ordered.length - 1)),
+        auditAction: 'entry_deleted',
+        auditDetail: entry.type.labelPt,
+      );
+      await _load();
+      notifyLocalDataChanged();
+      return entry;
+    });
+    _pendingPunch = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
   }
 
   Future<TimeEntry?> deleteEntry({
@@ -254,7 +269,9 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     final entry = day.entryOf(type);
     if (entry == null) return null;
     await db.upsertDay(
-      day.copyWith(entries: day.entries.where((e) => e.id != entry.id).toList()),
+      day.copyWith(
+        entries: day.entries.where((e) => e.id != entry.id).toList(),
+      ),
     );
     await db.addAudit('entry_deleted', detail: type.labelPt);
     await _load();
@@ -311,6 +328,30 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     await _load();
     notifyLocalDataChanged();
   }
+}
+
+/// An open shift may continue on the calendar day after its start.
+WorkDay? punchDayFor(
+  List<WorkDay> days,
+  DateTime at, {
+  required bool allowOvernight,
+}) {
+  final date = at.dateOnly;
+  final previousDate = DateTime(at.year, at.month, at.day - 1);
+  final today = days.where((day) => day.dateOnly == date).firstOrNull;
+  if (!allowOvernight || (today?.entries.isNotEmpty ?? false)) return today;
+
+  final previous = days
+      .where((day) => day.dateOnly == previousDate)
+      .firstOrNull;
+  final clockIn = previous?.entryOf(TimeEntryType.clockIn);
+  if (clockIn == null ||
+      previous?.phase == PunchPhase.completed ||
+      at.isBefore(clockIn.dateTime) ||
+      at.difference(clockIn.dateTime) >= const Duration(days: 1)) {
+    return today;
+  }
+  return previous;
 }
 
 final todayProvider = Provider<AsyncValue<WorkDay?>>((ref) {

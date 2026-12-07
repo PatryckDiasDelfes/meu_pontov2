@@ -18,9 +18,6 @@ class AdminUsersScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = AppColors.of(context);
     final me = ref.watch(sessionUserProvider).valueOrNull;
-    final usersAsync = ref.watch(adminUsersProvider);
-    final inviteAsync = ref.watch(inviteCodeProvider);
-
     if (me == null || !me.isAdmin || !me.canUseApp) {
       return ChromeScope(
         top: colors.background,
@@ -40,6 +37,8 @@ class AdminUsersScreen extends ConsumerWidget {
       );
     }
 
+    final usersAsync = ref.watch(adminUsersProvider);
+    final inviteAsync = ref.watch(inviteCodeProvider);
     return ChromeScope(
       top: colors.background,
       bottom: colors.background,

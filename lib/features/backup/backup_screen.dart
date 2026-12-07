@@ -14,11 +14,106 @@ import '../../theme/app_chrome.dart';
 import '../../theme/app_colors.dart';
 import '../../ui/outlined_tile.dart';
 
-class BackupScreen extends ConsumerWidget {
+class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BackupScreen> createState() => _BackupScreenState();
+}
+
+class _BackupScreenState extends ConsumerState<BackupScreen> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() action, String failure) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } on FormatException catch (error) {
+      _message(
+        error.source == null
+            ? error.message
+            : 'O arquivo não contém um backup JSON válido.',
+      );
+    } catch (_) {
+      _message(failure);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _export() async {
+    final db = await ref.read(databaseProvider.future);
+    final data = db.exportBackup();
+    final bytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(data));
+    final date = DateTime.now().asBrDate.replaceAll('/', '-');
+    final fileName = 'meu-ponto-backup-$date.json';
+    final file = XFile.fromData(bytes, mimeType: 'application/json');
+    if (!mounted) return;
+    final result = await Share.shareXFiles(
+      [file],
+      fileNameOverrides: [fileName],
+      subject: 'Backup Meu Ponto',
+    );
+    if (result.status != ShareResultStatus.dismissed) {
+      await db.addAudit('backup_exported');
+    }
+  }
+
+  Future<void> _import() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty || !mounted) return;
+    final bytes = result.files.first.bytes;
+    if (bytes == null)
+      throw const FormatException('Não foi possível ler o arquivo.');
+    final data = jsonDecode(utf8.decode(bytes));
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Selecione um backup JSON do Meu Ponto.');
+    }
+    final db = await ref.read(databaseProvider.future);
+    final preview = await db.previewBackup(data);
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restaurar backup?'),
+        content: Text(
+          '${preview.months} meses · ${preview.records} dias\n'
+          'Último registro: ${preview.lastRecord?.asBrDate ?? '—'}\n\n'
+          'A restauração substituirá os dados atuais deste aparelho.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Restaurar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await db.restoreBackup(data);
+    if (!mounted) return;
+    await ref.read(settingsProvider.notifier).reload();
+    if (!mounted) return;
+    await ref.read(workDaysProvider.notifier).refresh();
+    _message('Backup restaurado.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return ChromeScope(
       top: colors.background,
@@ -45,74 +140,22 @@ class BackupScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     FilledButton(
-                      onPressed: () async {
-                        final db = await ref.read(databaseProvider.future);
-                        final data = db.exportBackup();
-                        final bytes = utf8.encode(
-                          const JsonEncoder.withIndent('  ').convert(data),
-                        );
-                        final file = XFile.fromData(
-                          bytes,
-                          mimeType: 'application/json',
-                          name:
-                              'meu-ponto-backup-${DateTime.now().asBrDate.replaceAll('/', '-')}.json',
-                        );
-                        await Share.shareXFiles([
-                          file,
-                        ], subject: 'Backup Meu Ponto');
-                        await db.addAudit('backup_exported');
-                      },
+                      onPressed: _busy
+                          ? null
+                          : () => _run(
+                              _export,
+                              'Não foi possível exportar o backup.',
+                            ),
                       child: const Text('Exportar backup'),
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton(
-                      onPressed: () async {
-                        final result = await FilePicker.platform.pickFiles(
-                          type: FileType.custom,
-                          allowedExtensions: const ['json'],
-                          withData: true,
-                        );
-                        if (result == null || result.files.isEmpty) return;
-                        final bytes = result.files.first.bytes;
-                        if (bytes == null) return;
-                        final data =
-                            jsonDecode(utf8.decode(bytes))
-                                as Map<String, dynamic>;
-                        final db = await ref.read(databaseProvider.future);
-                        final preview = await db.previewBackup(data);
-                        if (!context.mounted) return;
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Restaurar backup?'),
-                            content: Text(
-                              'Backup encontrado:\n'
-                              '${preview.months} meses\n'
-                              '${preview.records} registros\n'
-                              'Último registro: ${preview.lastRecord?.asBrDate ?? '—'}\n\n'
-                              'Os dados atuais poderão ser substituídos.',
+                      onPressed: _busy
+                          ? null
+                          : () => _run(
+                              _import,
+                              'Não foi possível restaurar o backup.',
                             ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, false),
-                                child: const Text('Cancelar'),
-                              ),
-                              FilledButton(
-                                onPressed: () => Navigator.pop(ctx, true),
-                                child: const Text('Restaurar'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (ok != true) return;
-                        await db.restoreBackup(data);
-                        await ref.read(settingsProvider.notifier).reload();
-                        await ref.read(workDaysProvider.notifier).refresh();
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Backup restaurado.')),
-                        );
-                      },
                       child: const Text('Importar backup'),
                     ),
                   ],

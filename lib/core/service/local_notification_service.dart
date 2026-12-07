@@ -4,6 +4,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../domain/enums.dart';
+import '../domain/flexible_schedule_models.dart';
 import '../domain/models.dart';
 
 /// Local reminders for clock-in / break / return / clock-out.
@@ -15,6 +16,7 @@ class LocalNotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _ready = false;
+  Future<void> _pendingSync = Future<void>.value();
 
   Future<void> init() async {
     if (kIsWeb) {
@@ -45,22 +47,24 @@ class LocalNotificationService {
     }
   }
 
-  Future<void> resync(UserSettings settings, {WorkDay? today}) async {
-    if (!_ready) return;
+  Future<void> resync(UserSettings settings, {WorkDay? today}) {
+    _pendingSync = _pendingSync.then((_) async {
+      if (!_ready) return;
+      try {
+        await _reschedule(settings, today: today);
+      } catch (error) {
+        debugPrint('Não foi possível atualizar os lembretes locais: $error');
+      }
+    });
+    return _pendingSync;
+  }
+
+  Future<void> _reschedule(UserSettings settings, {WorkDay? today}) async {
     await _plugin.cancelAll();
     if (!settings.notificationsEnabled) return;
 
-    final now = DateTime.now();
-    final schedule = settings.scheduleFor(now);
-    if (!schedule.isWorkDay) return;
-
-    final skip = <TimeEntryType>{};
-    if (today != null) {
-      for (final t in TimeEntryType.values) {
-        if (today.entryOf(t) != null) skip.add(t);
-      }
-    }
-
+    final now = tz.TZDateTime.now(tz.local);
+    final flexible = settings.flexibleSchedule;
     final slots =
         <
           ({int id, String title, String body, String hhmm, TimeEntryType type})
@@ -95,29 +99,58 @@ class LocalNotificationService {
           ),
         ];
 
-    for (final slot in slots) {
-      if (skip.contains(slot.type)) continue;
-      final parts = slot.hhmm.split(':');
-      final hour = int.tryParse(parts[0]) ?? 8;
-      final minute = int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0;
-      await _scheduleDaily(
-        id: slot.id,
-        title: slot.title,
-        body: slot.body,
-        hour: hour,
-        minute: minute,
+    // Four reminders per day stay below the iOS pending notification limit.
+    for (var offset = 0; offset < 14; offset++) {
+      final date = tz.TZDateTime(
+        tz.local,
+        now.year,
+        now.month,
+        now.day + offset,
       );
+      final isWorkDay = flexible == null
+          ? settings.scheduleFor(date).isWorkDay
+          : flexible.resolve(date)?.kind == ScheduledDayKind.work;
+      if (!isWorkDay) continue;
+
+      for (final slot in slots) {
+        if (offset == 0 && today?.entryOf(slot.type) != null) continue;
+        final parts = slot.hhmm.split(':');
+        if (parts.length != 2) continue;
+        final hour = int.tryParse(parts[0]);
+        final minute = int.tryParse(parts[1]);
+        if (hour == null ||
+            hour < 0 ||
+            hour > 23 ||
+            minute == null ||
+            minute < 0 ||
+            minute > 59) {
+          continue;
+        }
+        final when = tz.TZDateTime(
+          tz.local,
+          date.year,
+          date.month,
+          date.day,
+          hour,
+          minute,
+        );
+        if (!when.isAfter(now)) continue;
+        await _schedule(
+          id: slot.id + offset * slots.length,
+          title: slot.title,
+          body: slot.body,
+          when: when,
+        );
+      }
     }
   }
 
-  Future<void> _scheduleDaily({
+  Future<void> _schedule({
     required int id,
     required String title,
     required String body,
-    required int hour,
-    required int minute,
+    required tz.TZDateTime when,
   }) async {
-    final when = _nextInstance(hour, minute);
     await _plugin.zonedSchedule(
       id,
       title,
@@ -136,23 +169,6 @@ class LocalNotificationService {
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: DateTimeComponents.time,
     );
-  }
-
-  tz.TZDateTime _nextInstance(int hour, int minute) {
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
-      hour,
-      minute,
-    );
-    if (!scheduled.isAfter(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
-    }
-    return scheduled;
   }
 }

@@ -36,9 +36,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(workDaysProvider.notifier).ensureToday();
-    });
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
@@ -77,7 +74,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final settings = ref.watch(settingsProvider).valueOrNull;
-    final dayAsync = ref.watch(todayProvider);
+    final dayAsync = ref
+        .watch(workDaysProvider)
+        .whenData(
+          (days) => punchDayFor(
+            days,
+            _now,
+            allowOvernight: settings?.allowOvernight ?? false,
+          ),
+        );
     final bank = ref.watch(bankTotalProvider);
     final calc = ref.watch(calcProvider);
     final name = settings?.displayName.trim().isNotEmpty == true
@@ -154,7 +159,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         Row(
                           children: [
                             Text(
-                              'HOJE',
+                              workDay.dateOnly == _now.dateOnly
+                                  ? 'HOJE'
+                                  : 'JORNADA DE ${workDay.date.asBrDate}',
                               style: Theme.of(context).textTheme.labelLarge
                                   ?.copyWith(
                                     fontWeight: FontWeight.w800,
@@ -215,7 +222,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           items: [
                             ('Trabalhado', balance.worked.asHoursMinutes),
                             ('Intervalo', balance.breakDuration.asHoursMinutes),
-                            ('Saldo', balance.hasExpectation ? balance.balance.asSignedHoursMinutes : '—'),
+                            (
+                              'Saldo',
+                              balance.hasExpectation
+                                  ? balance.balance.asSignedHoursMinutes
+                                  : '—',
+                            ),
                           ],
                         ),
                         if (balance.expectedExit != null) ...[
@@ -269,12 +281,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ),
+                if (workDay.phase == PunchPhase.needBreakStart)
+                  OutlinedButton(
+                    onPressed: () => registerQuickPunch(
+                      context,
+                      ref,
+                      workDay,
+                      requestedType: TimeEntryType.clockOut,
+                    ),
+                    child: const Text('Registrar saída sem intervalo'),
+                  ),
                 if (workDay.phase == PunchPhase.needClockOut)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: OutlinedButton.icon(
                       onPressed: () => registerQuickPunch(
-                        context, ref, workDay,
+                        context,
+                        ref,
+                        workDay,
                         requestedType: TimeEntryType.breakStart,
                       ),
                       icon: const Icon(Icons.free_breakfast_outlined),
@@ -397,42 +421,65 @@ class _Timeline extends StatelessWidget {
     final entries = day.chronologicalEntries;
     String label(TimeEntryType type) {
       switch (type) {
-        case TimeEntryType.clockIn: return 'Entrada';
-        case TimeEntryType.breakStart: return 'Saída para intervalo';
-        case TimeEntryType.breakEnd: return 'Retorno do intervalo';
-        case TimeEntryType.clockOut: return 'Saída';
+        case TimeEntryType.clockIn:
+          return 'Entrada';
+        case TimeEntryType.breakStart:
+          return 'Saída para intervalo';
+        case TimeEntryType.breakEnd:
+          return 'Retorno do intervalo';
+        case TimeEntryType.clockOut:
+          return 'Saída';
       }
     }
+
     return Column(
       children: [
         if (entries.isEmpty)
-          Text('Nenhum registro realizado.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: colors.muted,
-            )),
+          Text(
+            'Nenhum registro realizado.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: colors.muted),
+          ),
         for (var i = 0; i < entries.length; i++) ...[
           Row(
             children: [
-              Container(width: 10, height: 10,
+              Container(
+                width: 10,
+                height: 10,
                 decoration: const BoxDecoration(
-                  shape: BoxShape.circle, color: AppColors.primary,
-                )),
+                  shape: BoxShape.circle,
+                  color: AppColors.primary,
+                ),
+              ),
               const SizedBox(width: 12),
-              Expanded(child: Text(label(entries[i].type),
-                style: Theme.of(context).textTheme.bodyMedium)),
-              Text(entries[i].dateTime.asBrTime,
+              Expanded(
+                child: Text(
+                  label(entries[i].type),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              Text(
+                entries[i].dateTime.asBrTime,
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
-                )),
+                ),
+              ),
               if (entries[i].edited)
-                Padding(padding: const EdgeInsets.only(left: 4),
-                  child: Icon(Icons.edit, size: 14, color: colors.muted)),
+                Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Icon(Icons.edit, size: 14, color: colors.muted),
+                ),
             ],
           ),
           if (i < entries.length - 1)
-            Padding(padding: const EdgeInsets.only(left: 4),
-              child: Align(alignment: Alignment.centerLeft,
-                child: Container(width: 2, height: 14, color: colors.line))),
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(width: 2, height: 14, color: colors.line),
+              ),
+            ),
         ],
       ],
     );
@@ -535,7 +582,9 @@ class _ExitHints extends ConsumerWidget {
         row('Zerar banco', zeroBank?.asBrTime ?? '--:--'),
         row(
           'Se sair agora',
-          ifNow.hasExpectation ? ifNow.balance.asSignedHoursMinutes : 'Sem expectativa',
+          ifNow.hasExpectation
+              ? ifNow.balance.asSignedHoursMinutes
+              : 'Sem expectativa',
           valueColor: ifNow.balance.isNegative ? colors.danger : colors.success,
         ),
       ],

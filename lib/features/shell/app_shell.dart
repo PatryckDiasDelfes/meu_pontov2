@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../assets/app_assets.dart';
 import '../../core/domain/enums.dart';
+import '../../core/domain/models.dart';
+import '../../core/extensions/duration_format.dart';
 import '../../core/providers/app_providers.dart';
 import '../../motion/app_pressable.dart';
 import '../../theme/app_colors.dart';
@@ -74,9 +76,16 @@ class AppShell extends ConsumerWidget {
   }
 
   Future<void> _onCentrePunch(BuildContext context, WidgetRef ref) async {
-    await ref.read(workDaysProvider.notifier).ensureToday();
-    final day = ref.read(todayProvider).valueOrNull;
-    if (day == null || !context.mounted) return;
+    final db = await ref.read(databaseProvider.future);
+    if (!context.mounted) return;
+    final now = DateTime.now();
+    final day =
+        punchDayFor(
+          db.readAllDays(),
+          now,
+          allowOvernight: db.readSettings().allowOvernight,
+        ) ??
+        WorkDay(id: '', date: now.dateOnly, status: DayStatusKind.normal);
     if (day.phase == PunchPhase.completed) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Jornada de hoje já está concluída.')),

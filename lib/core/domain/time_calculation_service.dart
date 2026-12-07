@@ -39,8 +39,7 @@ class TimeCalculationService {
       var totalGap = 0;
       for (var i = 1; i < periods.length; i++) {
         final previous = periods[i - 1];
-        final previousEnd =
-            previous.endMinute + previous.endDayOffset * 1440;
+        final previousEnd = previous.endMinute + previous.endDayOffset * 1440;
         final nextStart = periods[i].startMinute;
         if (nextStart > previousEnd) totalGap += nextStart - previousEnd;
       }
@@ -49,61 +48,72 @@ class TimeCalculationService {
     return settings.scheduleFor(day.date).expectedBreak;
   }
 
-  /// Sum work segments between entry/return punches, including an open segment.
-  Duration workedDuration(WorkDay day, {required bool allowOvernight}) {
-    final ordered = day.chronologicalEntries;
+  /// Sum recorded work segments and the elapsed portion of an active shift.
+  Duration workedDuration(
+    WorkDay day, {
+    required bool allowOvernight,
+    DateTime? now,
+  }) {
     DateTime? start;
-    DateTime resolve(DateTime value, DateTime previous) =>
-        allowOvernight && value.isBefore(previous)
-            ? value.add(const Duration(days: 1)) : value;
     var total = Duration.zero;
-    for (final entry in ordered) {
-      final at = start == null ? entry.dateTime : resolve(entry.dateTime, start);
-      if (entry.type == TimeEntryType.clockIn ||
-          entry.type == TimeEntryType.breakEnd) {
-        start = at;
-      } else if (entry.type == TimeEntryType.breakStart ||
-          entry.type == TimeEntryType.clockOut) {
-        if (start != null) {
-          final d = at.difference(start);
-          if (!d.isNegative) total += d;
-        }
-        start = null;
+    for (final entry in day.chronologicalEntries) {
+      switch (entry.type) {
+        case TimeEntryType.clockIn:
+        case TimeEntryType.breakEnd:
+          start = entry.dateTime;
+        case TimeEntryType.breakStart:
+        case TimeEntryType.clockOut:
+          if (start != null) total += entry.dateTime.difference(start);
+          start = null;
       }
     }
     if (start != null) {
-      final d = resolve(DateTime.now(), start).difference(start);
-      if (!d.isNegative) total += d;
+      total += _liveDuration(day, start, now ?? DateTime.now(), allowOvernight);
     }
     return total;
   }
 
-  /// Sum all completed breaks and the currently open break, if any.
-  Duration breakDuration(WorkDay day, {required bool allowOvernight}) {
+  /// Sum recorded breaks and the elapsed portion of an active break.
+  Duration breakDuration(
+    WorkDay day, {
+    required bool allowOvernight,
+    DateTime? now,
+  }) {
     var total = Duration.zero;
     DateTime? start;
     for (final entry in day.chronologicalEntries) {
       if (entry.type == TimeEntryType.breakStart) {
         start = entry.dateTime;
       } else if (entry.type == TimeEntryType.breakEnd && start != null) {
-        var end = entry.dateTime;
-        if (allowOvernight && end.isBefore(start)) {
-          end = end.add(const Duration(days: 1));
-        }
-        final d = end.difference(start);
-        if (!d.isNegative) total += d;
+        total += entry.dateTime.difference(start);
         start = null;
       }
     }
     if (start != null) {
-      var end = DateTime.now();
-      if (allowOvernight && end.isBefore(start)) {
-        end = end.add(const Duration(days: 1));
-      }
-      final d = end.difference(start);
-      if (!d.isNegative) total += d;
+      total += _liveDuration(day, start, now ?? DateTime.now(), allowOvernight);
     }
     return total;
+  }
+
+  Duration _liveDuration(
+    WorkDay day,
+    DateTime start,
+    DateTime now,
+    bool allowOvernight,
+  ) {
+    final elapsed = now.difference(start);
+    if (elapsed.isNegative) return Duration.zero;
+    final today = DateTime(now.year, now.month, now.day);
+    if (day.dateOnly == today) return elapsed;
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final clockIn = day.entryOf(TimeEntryType.clockIn);
+    if (allowOvernight &&
+        day.dateOnly == yesterday &&
+        clockIn != null &&
+        now.difference(clockIn.dateTime) < const Duration(days: 1)) {
+      return elapsed;
+    }
+    return Duration.zero;
   }
 
   bool isIncomplete(WorkDay day) {
@@ -134,7 +144,9 @@ class TimeCalculationService {
         return aEnd >= bEnd ? a : b;
       });
       return DateTime(day.date.year, day.date.month, day.date.day).add(
-        Duration(minutes: lastPeriod.endMinute + lastPeriod.endDayOffset * 1440),
+        Duration(
+          minutes: lastPeriod.endMinute + lastPeriod.endDayOffset * 1440,
+        ),
       );
     }
     final expectedBreak = expectedBreakFor(day, settings);
@@ -142,8 +154,8 @@ class TimeCalculationService {
       day,
       allowOvernight: settings.allowOvernight,
     );
-    final breakTaken = day.phase == PunchPhase.needBreakEnd ||
-            recordedBreak == Duration.zero
+    final breakTaken =
+        day.phase == PunchPhase.needBreakEnd || recordedBreak == Duration.zero
         ? expectedBreak
         : recordedBreak;
     return clockIn.add(expected).add(breakTaken);
@@ -158,14 +170,14 @@ class TimeCalculationService {
     final resolved = explicit ?? flexible?.resolve(day.date);
     final hasExpectation = explicit != null
         ? explicit.kind != ScheduledDayKind.unplanned &&
-            (explicit.kind != ScheduledDayKind.work ||
-                explicit.expectedMinutes != null)
+              (explicit.kind != ScheduledDayKind.work ||
+                  explicit.expectedMinutes != null)
         : day.expectedWork != null ||
-            flexible == null ||
-            (resolved != null &&
-                resolved.kind != ScheduledDayKind.unplanned &&
-                (resolved.kind != ScheduledDayKind.work ||
-                    resolved.expectedMinutes != null));
+              flexible == null ||
+              (resolved != null &&
+                  resolved.kind != ScheduledDayKind.unplanned &&
+                  (resolved.kind != ScheduledDayKind.work ||
+                      resolved.expectedMinutes != null));
     Duration balance = Duration.zero;
     if (day.status.isExempt) {
       balance = Duration.zero;
@@ -220,7 +232,8 @@ class TimeCalculationService {
       if (start != null && day.dateOnly.isBefore(start)) continue;
       if (until != null && day.dateOnly.isAfter(until)) continue;
       if (day.status == DayStatusKind.absence) {
-        if (day.expectedWork != null || settings.flexibleSchedule == null ||
+        if (day.expectedWork != null ||
+            settings.flexibleSchedule == null ||
             settings.flexibleSchedule!.resolve(day.date)?.kind ==
                 ScheduledDayKind.work) {
           total -= expectedFor(day, settings);
@@ -248,7 +261,8 @@ class TimeCalculationService {
       if (previous != null && at.isBefore(previous)) {
         return 'Os registros precisam estar em ordem cronológica.';
       }
-      if (!allowOvernight && firstIn != null &&
+      if (!allowOvernight &&
+          firstIn != null &&
           DateTime(at.year, at.month, at.day) !=
               DateTime(firstIn.year, firstIn.month, firstIn.day)) {
         return 'A jornada atravessa a meia-noite, mas essa opção está desativada.';

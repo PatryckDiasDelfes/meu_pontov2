@@ -40,7 +40,7 @@ class PrivacyScreen extends StatelessWidget {
                     Text(
                       'O Meu Ponto é um controle pessoal de jornada. '
                       'Não substitui o sistema oficial de ponto da empresa. '
-                      'O administrador principal aprova quem pode usar o app e pode bloquear contas.',
+                      'O administrador principal aprova e bloqueia contas locais.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: colors.muted,
                         height: 1.45,
@@ -48,9 +48,8 @@ class PrivacyScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Sem conta, o ponto continua só neste aparelho. '
-                      'Backups manuais só saem quando você exporta e compartilha. '
-                      'Sincronização na nuvem Firebase é opcional e só com o projeto ligado.',
+                      'Os perfis deste aparelho compartilham o mesmo histórico de ponto. '
+                      'Você pode transferir os registros exportando um backup.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: colors.muted,
                         height: 1.45,

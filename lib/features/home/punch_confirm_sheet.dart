@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/models.dart';
 import '../../core/extensions/duration_format.dart';
-import '../../core/providers/app_providers.dart';
 import '../../motion/app_pressable.dart';
 import '../../theme/app_colors.dart';
+import 'quick_punch.dart';
 
 Future<void> showPunchConfirmSheet(
   BuildContext context,
@@ -63,27 +62,5 @@ Future<void> showPunchConfirmSheet(
     },
   );
   if (confirmed != true || !context.mounted) return;
-  HapticFeedback.lightImpact();
-  final error = await ref
-      .read(workDaysProvider.notifier)
-      .registerPunch(type: type, at: now);
-  if (!context.mounted) return;
-  if (error != null) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-    return;
-  }
-  final label = type.labelPt;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text('$label registrada às ${now.asBrTime}.'),
-      action: SnackBarAction(
-        label: 'Desfazer',
-        onPressed: () async {
-          await ref
-              .read(workDaysProvider.notifier)
-              .deleteEntry(dayId: day.id, type: type);
-        },
-      ),
-    ),
-  );
+  await submitPunch(context, ref, type: type, at: now);
 }

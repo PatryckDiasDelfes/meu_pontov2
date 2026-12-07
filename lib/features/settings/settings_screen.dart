@@ -4,11 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../ui/meu_ponto_app_bar.dart';
 
-import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/domain/models.dart';
 import '../../core/extensions/duration_format.dart';
 import '../../core/providers/app_providers.dart';
-import '../../core/providers/cloud_providers.dart';
 import '../../motion/app_reveal.dart';
 import '../../theme/app_chrome.dart';
 import '../../theme/app_colors.dart';
@@ -29,6 +27,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.initState();
     _name = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final s = ref.read(settingsProvider).valueOrNull;
       _name.text = s?.displayName ?? '';
     });
@@ -47,7 +46,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ref.watch(settingsProvider).valueOrNull ??
         UserSettings(schedules: UserSettings.defaultSchedules());
     final themeMode = ref.watch(themeModeProvider);
-    final cloud = ref.watch(cloudUiProvider);
 
     return ChromeScope(
       top: colors.background,
@@ -92,65 +90,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         child: const Text('Salvar'),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            AppReveal(
-              index: 1,
-              child: OutlinedTile(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Nuvem',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      cloud.status == CloudSyncStatus.synced
-                          ? 'Conta: ${cloud.email ?? 'conectada'}'
-                          : 'Sem conta — os dados ficam só neste aparelho até você entrar.',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: colors.muted),
-                    ),
-                    const SizedBox(height: 8),
-                    if (cloud.status == CloudSyncStatus.synced) ...[
-                      Row(
-                        children: [
-                          TextButton(
-                            onPressed: () =>
-                                ref.read(cloudUiProvider.notifier).syncNow(),
-                            child: const Text('Sincronizar'),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              await ref
-                                  .read(cloudUiProvider.notifier)
-                                  .signOut();
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Saiu da conta. Dados locais mantidos.',
-                                  ),
-                                ),
-                              );
-                            },
-                            child: const Text('Sair da conta'),
-                          ),
-                        ],
-                      ),
-                    ] else
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton.tonal(
-                          onPressed: () => context.push('/sign-in'),
-                          child: const Text('Entrar ou criar conta'),
-                        ),
-                      ),
                   ],
                 ),
               ),

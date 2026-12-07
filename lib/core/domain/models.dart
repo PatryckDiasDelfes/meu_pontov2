@@ -92,8 +92,7 @@ class WorkDay {
   DateTime get dateOnly => DateTime(date.year, date.month, date.day);
 
   List<TimeEntry> entriesOf(TimeEntryType type) =>
-      (entries.where((e) => e.type == type).toList()
-        ..sort((a, b) => a.dateTime.compareTo(b.dateTime)));
+      chronologicalEntries.where((entry) => entry.type == type).toList();
 
   /// Returns the first occurrence for compatibility with legacy screens.
   TimeEntry? entryOf(TimeEntryType type) {
@@ -106,8 +105,14 @@ class WorkDay {
     return matches.isEmpty ? null : matches.last;
   }
 
-  List<TimeEntry> get chronologicalEntries =>
-      [...entries]..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+  List<TimeEntry> get chronologicalEntries {
+    final indexed = entries.indexed.toList()
+      ..sort((a, b) {
+        final byTime = a.$2.dateTime.compareTo(b.$2.dateTime);
+        return byTime == 0 ? a.$1.compareTo(b.$1) : byTime;
+      });
+    return indexed.map((item) => item.$2).toList();
+  }
 
   PunchPhase get phase {
     final ordered = chronologicalEntries;
@@ -519,6 +524,7 @@ class DailyBalance {
   final Duration balance;
   final bool incomplete;
   final DateTime? expectedExit;
+
   /// False when the day is unplanned and no expected duration is known.
   final bool hasExpectation;
 }

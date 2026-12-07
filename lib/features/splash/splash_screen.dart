@@ -21,6 +21,7 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
+  bool _failed = false;
   @override
   void initState() {
     super.initState();
@@ -28,22 +29,36 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _boot() async {
+    try {
+      await _openApp();
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  void _retry() {
+    setState(() => _failed = false);
+    ref.invalidate(databaseProvider);
+    _boot();
+  }
+
+  Future<void> _openApp() async {
     await Future<void>.delayed(AppMotion.md);
     if (!mounted) return;
     await ref.read(databaseProvider.future);
+    if (!mounted) return;
     await ref.read(settingsProvider.notifier).reload();
+    if (!mounted) return;
     await ref.read(workDaysProvider.notifier).refresh();
     if (!mounted) return;
-    final settings = ref.read(settingsProvider).valueOrNull;
+    final settings = ref.read(settingsProvider).requireValue;
+    ref.read(workDaysProvider).requireValue;
     final today = ref.read(todayProvider).valueOrNull;
-    if (settings != null) {
-      // ignore: unawaited_futures
-      LocalNotificationService.instance.resync(settings, today: today);
-    }
+    LocalNotificationService.instance.resync(settings, today: today);
     await ref.read(sessionUserProvider.notifier).reload();
     if (!mounted) return;
-    final session = ref.read(sessionUserProvider).valueOrNull;
-    if (!(settings?.onboardingDone ?? false)) {
+    final session = ref.read(sessionUserProvider).requireValue;
+    if (!settings.onboardingDone) {
       context.go('/onboarding');
       return;
     }
@@ -84,12 +99,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                   ).textTheme.bodyMedium?.copyWith(color: AppColors.muted),
                 ),
                 const SizedBox(height: 24),
-                AppBrandMark.fromSvgPath(
-                  'M32 16v18l12 8',
-                  color: AppColors.primary,
-                  size: 28,
-                  mode: BrandMarkMode.loader,
-                ),
+                if (_failed) ...[
+                  const Text('Não foi possível abrir os dados locais.'),
+                  TextButton(
+                    onPressed: _retry,
+                    child: const Text('Tentar novamente'),
+                  ),
+                ] else
+                  AppBrandMark.fromSvgPath(
+                    'M32 16v18l12 8',
+                    color: AppColors.primary,
+                    size: 28,
+                    mode: BrandMarkMode.loader,
+                  ),
               ],
             ),
           ),

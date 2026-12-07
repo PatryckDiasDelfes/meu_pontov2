@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -12,6 +13,11 @@ class AdminRepository {
 
   final SharedPreferences _prefs;
   static const _uuid = Uuid();
+  static final _passwordDerivation = Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: 600000,
+    bits: 256,
+  );
 
   static const _kUsers = 'admin_users_v1';
   static const _kSession = 'admin_session_user_id';
@@ -71,23 +77,42 @@ class AdminRepository {
     return rotateInviteCode();
   }
 
-  String _hash(String password, String salt) {
-    final bytes = utf8.encode('$salt::$password');
-    return sha256.convert(bytes).toString();
+  Future<List<int>> _derivePassword(String password, String salt) async {
+    final key = await _passwordDerivation.deriveKey(
+      secretKey: SecretKey(utf8.encode(password)),
+      nonce: utf8.encode(salt),
+    );
+    return key.extractBytes();
   }
 
   Future<void> _storePassword(String userId, String password) async {
     final salt = _uuid.v4();
-    final hash = _hash(password, salt);
-    await _prefs.setString('pwd_salt_$userId', salt);
-    await _prefs.setString('pwd_hash_$userId', hash);
+    final hash = await _derivePassword(password, salt);
+    final saved = await _prefs.setString(
+      'pwd_pbkdf2_v1_$userId',
+      jsonEncode({'salt': salt, 'hash': base64Encode(hash)}),
+    );
+    if (!saved) throw StateError('Não foi possível salvar a senha.');
   }
 
   Future<bool> _checkPassword(String userId, String password) async {
+    final stored = _prefs.getString('pwd_pbkdf2_v1_$userId');
+    if (stored != null) {
+      final record = jsonDecode(stored) as Map<String, dynamic>;
+      final derived = await _derivePassword(password, record['salt'] as String);
+      return Mac(derived) == Mac(base64Decode(record['hash'] as String));
+    }
+
     final salt = _prefs.getString('pwd_salt_$userId');
     final hash = _prefs.getString('pwd_hash_$userId');
     if (salt == null || hash == null) return false;
-    return _hash(password, salt) == hash;
+    final legacy = sha256.convert(utf8.encode('$salt::$password')).toString();
+    if (Mac(utf8.encode(legacy)) != Mac(utf8.encode(hash))) return false;
+
+    await _storePassword(userId, password);
+    await _prefs.remove('pwd_salt_$userId');
+    await _prefs.remove('pwd_hash_$userId');
+    return true;
   }
 
   Future<String?> claimPrincipal({
@@ -253,6 +278,7 @@ class AdminRepository {
     await _saveUsers(users);
     await _prefs.remove('pwd_salt_$userId');
     await _prefs.remove('pwd_hash_$userId');
+    await _prefs.remove('pwd_pbkdf2_v1_$userId');
     return null;
   }
 }

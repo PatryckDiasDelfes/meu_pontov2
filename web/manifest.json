@@ -1,11 +1,12 @@
 {
-    "name": "quero_que_voc_desenvolva",
-    "short_name": "quero_que_voc_desenvolva",
+    "name": "Meu Ponto",
+    "short_name": "Meu Ponto",
+    "lang": "pt-BR",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Controle pessoal de jornada, batidas e banco de horas.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -5,10 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:quero_que_voc_desenvolva/assets/app_assets.dart';
 
 import '../../core/admin/app_user.dart';
-import '../../core/cloud/cloud_sync_service.dart';
 import '../../core/providers/admin_providers.dart';
 import '../../core/providers/app_providers.dart';
-import '../../core/providers/cloud_providers.dart';
 import '../../motion/app_reveal.dart';
 import '../../theme/app_chrome.dart';
 import '../../theme/app_colors.dart';
@@ -22,25 +20,12 @@ class MoreScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = AppColors.of(context);
     final settings = ref.watch(settingsProvider).valueOrNull;
-    final cloud = ref.watch(cloudUiProvider);
     final session = ref.watch(sessionUserProvider).valueOrNull;
     final name = (session?.displayName.trim().isNotEmpty == true)
         ? session!.displayName.trim()
         : ((settings?.displayName.trim().isNotEmpty ?? false)
               ? settings!.displayName.trim()
               : 'Você');
-    final cloudSubtitle = switch (cloud.status) {
-      CloudSyncStatus.needsConfig => 'Ligar Firebase para sincronizar',
-      CloudSyncStatus.signedOut => 'Entrar para sincronizar na nuvem',
-      CloudSyncStatus.syncing => 'Sincronizando…',
-      CloudSyncStatus.synced =>
-        cloud.email?.isNotEmpty == true
-            ? 'Conectado · ${cloud.email}'
-            : 'Sincronizado na nuvem',
-      CloudSyncStatus.error => 'Falha na sincronização — toque para tentar',
-      CloudSyncStatus.offlineLocal => 'Só neste aparelho',
-      CloudSyncStatus.idle => 'Conta na nuvem',
-    };
     final accountSubtitle = session == null
         ? 'Criar conta principal ou entrar'
         : (session.isPrincipal
@@ -211,7 +196,7 @@ class MoreScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             AppReveal(
               index: 3,
-              child: section('Contas', [
+              child: section('Contas locais', [
                 row(
                   icon: Icons.manage_accounts_outlined,
                   label: session == null
@@ -233,7 +218,7 @@ class MoreScreen extends ConsumerWidget {
                   row(
                     icon: Icons.admin_panel_settings_outlined,
                     label: 'Administração',
-                    subtitle: 'Contas vinculadas e quem está usando',
+                    subtitle: 'Contas cadastradas neste aparelho',
                     onTap: () => context.push('/admin'),
                   ),
                 ],
@@ -249,26 +234,6 @@ class MoreScreen extends ConsumerWidget {
                         const SnackBar(content: Text('Saiu da conta.')),
                       );
                     },
-                  ),
-                ],
-              ]),
-            ),
-            const SizedBox(height: 12),
-            AppReveal(
-              index: 4,
-              child: section('Nuvem', [
-                row(
-                  icon: Icons.cloud_outlined,
-                  label: 'Sincronização Firebase',
-                  subtitle: cloudSubtitle,
-                  onTap: () => context.push('/settings'),
-                ),
-                if (cloud.status == CloudSyncStatus.synced) ...[
-                  const Divider(height: 1),
-                  row(
-                    icon: Icons.sync,
-                    label: 'Sincronizar agora',
-                    onTap: () => ref.read(cloudUiProvider.notifier).syncNow(),
                   ),
                 ],
               ]),

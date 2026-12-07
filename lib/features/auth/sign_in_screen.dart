@@ -37,6 +37,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Future<void> _submit() async {
     final email = _email.text.trim();
     final password = _password.text;
+    if (_busy) return;
     if (email.isEmpty || password.length < 6) {
       setState(() => _error = 'Informe e-mail e senha (mín. 6 caracteres).');
       return;
@@ -46,29 +47,33 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       _error = null;
     });
 
-    final hasPrincipal = await ref.read(hasPrincipalProvider.future);
     String? err;
-    if (_register) {
-      err = hasPrincipal
-          ? await ref
-                .read(sessionUserProvider.notifier)
-                .register(
-                  email: email,
-                  displayName: _name.text.trim(),
-                  password: password,
-                  inviteCode: _invite.text.trim(),
-                )
-          : await ref
-                .read(sessionUserProvider.notifier)
-                .claimPrincipal(
-                  email: email,
-                  displayName: _name.text.trim(),
-                  password: password,
-                );
-    } else {
-      err = await ref
-          .read(sessionUserProvider.notifier)
-          .signIn(email: email, password: password);
+    try {
+      final hasPrincipal = await ref.read(hasPrincipalProvider.future);
+      if (_register) {
+        err = hasPrincipal
+            ? await ref
+                  .read(sessionUserProvider.notifier)
+                  .register(
+                    email: email,
+                    displayName: _name.text.trim(),
+                    password: password,
+                    inviteCode: _invite.text.trim(),
+                  )
+            : await ref
+                  .read(sessionUserProvider.notifier)
+                  .claimPrincipal(
+                    email: email,
+                    displayName: _name.text.trim(),
+                    password: password,
+                  );
+      } else {
+        err = await ref
+            .read(sessionUserProvider.notifier)
+            .signIn(email: email, password: password);
+      }
+    } catch (_) {
+      err = 'Não foi possível acessar a conta neste aparelho. Tente novamente.';
     }
 
     if (!mounted) return;
@@ -118,7 +123,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     const SizedBox(height: 8),
                     Text(
                       !hasPrincipal
-                          ? 'A primeira conta vira o administrador principal e controla quem pode usar o app.'
+                          ? 'A primeira conta administra os perfis locais deste aparelho.'
                           : (_register
                                 ? 'Use o código de convite do administrador. Sua conta fica pendente até a aprovação.'
                                 : 'Entre com o e-mail da sua conta no Meu Ponto.'),

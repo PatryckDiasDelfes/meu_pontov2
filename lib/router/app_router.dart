@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/providers/admin_providers.dart';
 import '../features/admin/admin_users_screen.dart';
 import '../features/auth/account_status_screen.dart';
 import '../features/auth/sign_in_screen.dart';
@@ -26,8 +28,22 @@ import '../features/time_bank/time_bank_screen.dart';
 import '../motion/app_motion.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final sessionChanges = ValueNotifier(0);
+  ref.listen(sessionUserProvider, (_, _) => sessionChanges.value++);
+  final router = GoRouter(
     initialLocation: '/splash',
+    refreshListenable: sessionChanges,
+    redirect: (_, state) async {
+      final location = state.matchedLocation;
+      if (location == '/splash' ||
+          location == '/sign-in' ||
+          location == '/account-status') {
+        return null;
+      }
+      final repository = await ref.read(adminRepositoryProvider.future);
+      final account = repository.currentUser();
+      return account != null && !account.canUseApp ? '/account-status' : null;
+    },
     routes: [
       GoRoute(
         path: '/splash',
@@ -164,4 +180,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+  ref.onDispose(() {
+    router.dispose();
+    sessionChanges.dispose();
+  });
+  return router;
 });

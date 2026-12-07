@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -11,6 +12,7 @@ import '../../motion/app_reveal.dart';
 import '../../theme/app_chrome.dart';
 import '../../theme/app_colors.dart';
 import '../../ui/outlined_tile.dart';
+import 'app_lock.dart';
 
 class SecurityScreen extends ConsumerStatefulWidget {
   const SecurityScreen({super.key});
@@ -25,14 +27,15 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
   bool _busy = false;
 
   Future<void> _setPin(UserSettings settings) async {
-    final ctrl = TextEditingController();
+    var input = '';
     final pin = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Definir PIN'),
         content: TextField(
-          controller: ctrl,
+          onChanged: (value) => input = value,
           obscureText: true,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           keyboardType: TextInputType.number,
           maxLength: 6,
           decoration: const InputDecoration(hintText: '4 a 6 dígitos'),
@@ -43,23 +46,26 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            onPressed: () => Navigator.pop(ctx, input),
             child: const Text('Salvar'),
           ),
         ],
       ),
     );
-    if (pin == null || pin.length < 4) return;
+    if (!mounted || pin == null) return;
+    if (pin.length < 4 || pin.length > 6) {
+      _message('Escolha um PIN de 4 a 6 dígitos.');
+      return;
+    }
     setState(() => _busy = true);
     try {
-      await _storage.write(key: 'meu_ponto_pin', value: pin);
+      await _storage.write(key: appPinKey, value: pin);
       await ref
           .read(settingsProvider.notifier)
           .save(settings.copyWith(securityEnabled: true));
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('PIN ativado.')));
+      _message('PIN ativado.');
+    } catch (_) {
+      _message('Não foi possível ativar o PIN neste aparelho.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -68,8 +74,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
   Future<void> _toggleBiometrics(UserSettings settings, bool value) async {
     if (value) {
       try {
-        final can =
-            await _auth.canCheckBiometrics || await _auth.isDeviceSupported();
+        final can = (await _auth.getAvailableBiometrics()).isNotEmpty;
         if (!can) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
@@ -94,6 +99,28 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
         .save(settings.copyWith(useBiometrics: value));
   }
 
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _removePin(UserSettings settings) async {
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(settingsProvider.notifier)
+          .save(
+            settings.copyWith(securityEnabled: false, useBiometrics: false),
+          );
+      await _storage.delete(key: appPinKey);
+      _message('PIN desativado.');
+    } catch (_) {
+      _message('Não foi possível desativar o PIN.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
@@ -112,7 +139,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
             AppReveal(
               index: 0,
               child: Text(
-                'Proteção opcional. Sem PIN, o app abre normalmente.',
+                'Use um PIN para bloquear a tela do app neste aparelho.',
                 style: Theme.of(
                   context,
                 ).textTheme.bodyLarge?.copyWith(color: colors.muted),
@@ -134,27 +161,20 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
                               if (v) {
                                 await _setPin(settings);
                               } else {
-                                await _storage.delete(key: 'meu_ponto_pin');
-                                await ref
-                                    .read(settingsProvider.notifier)
-                                    .save(
-                                      settings.copyWith(
-                                        securityEnabled: false,
-                                        useBiometrics: false,
-                                      ),
-                                    );
+                                await _removePin(settings);
                               }
                             },
                     ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Usar biometria / Face ID'),
-                      subtitle: const Text('Quando disponível no aparelho'),
-                      value: settings.useBiometrics,
-                      onChanged: settings.securityEnabled
-                          ? (v) => _toggleBiometrics(settings, v)
-                          : null,
-                    ),
+                    if (supportsAppBiometrics)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Usar biometria / Face ID'),
+                        subtitle: const Text('Quando disponível no aparelho'),
+                        value: settings.useBiometrics,
+                        onChanged: settings.securityEnabled
+                            ? (v) => _toggleBiometrics(settings, v)
+                            : null,
+                      ),
                     if (settings.securityEnabled)
                       TextButton(
                         onPressed: () => _setPin(settings),

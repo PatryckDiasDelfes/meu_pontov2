@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../motion/app_motion.dart';
 import 'app_colors.dart';
@@ -78,8 +77,11 @@ class AppTheme {
     Brightness brightness,
     Color scaffold,
   ) {
-    final display = GoogleFonts.plusJakartaSansTextTheme();
-    final body = GoogleFonts.interTextTheme();
+    final base = Typography.material2021(colorScheme: scheme);
+    final colors = brightness == Brightness.dark ? base.white : base.black;
+    final text = base.englishLike.merge(colors);
+    final display = text.apply(fontFamily: 'Plus Jakarta Sans');
+    final body = text.apply(fontFamily: 'Inter');
     final merged = body
         .copyWith(
           displayLarge: display.displayLarge,
