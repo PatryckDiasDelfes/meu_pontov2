@@ -1,0 +1,70 @@
+{
+    "routes": [
+        {
+            "path": "/splash",
+            "previewPath": "/splash",
+            "name": "Splash",
+            "filePath": "lib/features/splash/splash_screen.dart"
+        },
+        {
+            "path": "/onboarding",
+            "previewPath": "/onboarding",
+            "name": "Onboarding",
+            "filePath": "lib/features/onboarding/onboarding_screen.dart"
+        },
+        {
+            "path": "/sign-in",
+            "previewPath": "/sign-in",
+            "name": "Sign In",
+            "filePath": "lib/features/auth/sign_in_screen.dart"
+        },
+        {
+            "path": "/account-status",
+            "previewPath": "/account-status",
+            "name": "Account Status",
+            "filePath": "lib/features/auth/account_status_screen.dart"
+        },
+        {
+            "path": "/admin",
+            "previewPath": "/admin",
+            "name": "Admin Users",
+            "filePath": "lib/features/admin/admin_users_screen.dart"
+        },
+        {
+            "path": "/home",
+            "previewPath": "/home",
+            "name": "Home",
+            "filePath": "lib/features/home/home_screen.dart"
+        },
+        {
+            "path": "/calendar",
+            "previewPath": "/calendar",
+            "name": "Calendar",
+            "filePath": "lib/features/calendar/calendar_screen.dart"
+        },
+        {
+            "path": "/history",
+            "previewPath": "/history",
+            "name": "History",
+            "filePath": "lib/features/history/history_screen.dart"
+        },
+        {
+            "path": "/more",
+            "previewPath": "/more",
+            "name": "More",
+            "filePath": "lib/features/more/more_screen.dart"
+        },
+        {
+            "path": "/settings",
+            "previewPath": "/settings",
+            "name": "Settings",
+            "filePath": "lib/features/settings/settings_screen.dart"
+        },
+        {
+            "path": "/privacy",
+            "previewPath": "/privacy",
+            "name": "Privacy",
+            "filePath": "lib/features/privacy/privacy_screen.dart"
+        }
+    ]
+}
