@@ -16,9 +16,10 @@ final sessionUserProvider =
 
 class SessionUserNotifier extends StateNotifier<AsyncValue<AppUser?>> {
   SessionUserNotifier(this._ref) : super(const AsyncValue.loading()) {
-    reload();
+    initialLoad = reload();
   }
 
+  late final Future<void> initialLoad;
   final Ref _ref;
 
   Future<void> reload() async {

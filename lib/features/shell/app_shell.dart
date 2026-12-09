@@ -81,7 +81,7 @@ class AppShell extends ConsumerWidget {
     final now = DateTime.now();
     final day =
         punchDayFor(
-          db.readAllDays(),
+          db.dayByDate,
           now,
           allowOvernight: db.readSettings().allowOvernight,
         ) ??

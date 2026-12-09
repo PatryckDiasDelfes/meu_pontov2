@@ -165,19 +165,7 @@ class TimeCalculationService {
     final worked = workedDuration(day, allowOvernight: settings.allowOvernight);
     final br = breakDuration(day, allowOvernight: settings.allowOvernight);
     final expected = expectedFor(day, settings);
-    final flexible = settings.flexibleSchedule;
-    final explicit = flexible?.dateOverrideFor(day.date);
-    final resolved = explicit ?? flexible?.resolve(day.date);
-    final hasExpectation = explicit != null
-        ? explicit.kind != ScheduledDayKind.unplanned &&
-              (explicit.kind != ScheduledDayKind.work ||
-                  explicit.expectedMinutes != null)
-        : day.expectedWork != null ||
-              flexible == null ||
-              (resolved != null &&
-                  resolved.kind != ScheduledDayKind.unplanned &&
-                  (resolved.kind != ScheduledDayKind.work ||
-                      resolved.expectedMinutes != null));
+    final hasExpectation = _hasExpectation(day, settings);
     Duration balance = Duration.zero;
     if (day.status.isExempt) {
       balance = Duration.zero;
@@ -195,6 +183,22 @@ class TimeCalculationService {
       expectedExit: expectedExit(day, settings),
       hasExpectation: hasExpectation,
     );
+  }
+
+  bool _hasExpectation(WorkDay day, UserSettings settings) {
+    final flexible = settings.flexibleSchedule;
+    final explicit = flexible?.dateOverrideFor(day.date);
+    final resolved = explicit ?? flexible?.resolve(day.date);
+    return explicit != null
+        ? explicit.kind != ScheduledDayKind.unplanned &&
+              (explicit.kind != ScheduledDayKind.work ||
+                  explicit.expectedMinutes != null)
+        : day.expectedWork != null ||
+              flexible == null ||
+              (resolved != null &&
+                  resolved.kind != ScheduledDayKind.unplanned &&
+                  (resolved.kind != ScheduledDayKind.work ||
+                      resolved.expectedMinutes != null));
   }
 
   /// Simulate leaving at [exitAt].
@@ -227,8 +231,7 @@ class TimeCalculationService {
   }) {
     var total = settings.initialBank;
     final start = settings.bankStartDate;
-    final sorted = [...days]..sort((a, b) => a.date.compareTo(b.date));
-    for (final day in sorted) {
+    for (final day in days) {
       if (start != null && day.dateOnly.isBefore(start)) continue;
       if (until != null && day.dateOnly.isAfter(until)) continue;
       if (day.status == DayStatusKind.absence) {
@@ -240,10 +243,12 @@ class TimeCalculationService {
         }
         continue;
       }
-      if (day.status.isExempt) continue;
-      final bal = dailyBalance(day, settings);
-      if (day.phase == PunchPhase.completed && bal.hasExpectation) {
-        total += bal.balance;
+      if (!day.status.isExempt &&
+          day.phase == PunchPhase.completed &&
+          _hasExpectation(day, settings)) {
+        total +=
+            workedDuration(day, allowOvernight: settings.allowOvernight) -
+            expectedFor(day, settings);
       }
     }
     return total;

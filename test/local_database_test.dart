@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quero_que_voc_desenvolva/core/database/app_local_database.dart';
+import 'package:quero_que_voc_desenvolva/core/domain/enums.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -100,6 +101,38 @@ void main() {
         (db.exportBackup()['settings'] as Map)['securityEnabled'],
         isFalse,
       );
+    },
+  );
+
+  test(
+    'índices acompanham férias, restauração e limpeza sem deixar dias antigos',
+    () async {
+      final db = await AppLocalDatabase.open();
+      final original = await db.ensureDay(originalDate);
+      await db.upsertDay(original.copyWith(note: 'observação preservada'));
+      final backup = db.exportBackup();
+      final end = DateTime(2025, 2, 12);
+
+      await db.markVacationRange(originalDate, end, auditDetail: 'três dias');
+      final during = db.readAllDays();
+      expect(
+        during.map((day) => day.status),
+        everyElement(DayStatusKind.vacation),
+      );
+      expect(during, hasLength(3));
+      expect(db.dayById(original.id)?.note, 'observação preservada');
+      expect(db.dayByDate(end)?.status, DayStatusKind.vacation);
+      expect(db.readAudit().single.action, 'vacation_range');
+
+      await db.restoreBackup(backup);
+      expect(db.dayByDate(end), isNull);
+      expect(db.dayById(original.id)?.status, DayStatusKind.normal);
+      expect(during, hasLength(3));
+
+      await db.wipeAll();
+      expect(db.dayById(original.id), isNull);
+      expect(db.dayByDate(originalDate), isNull);
+      expect((await AppLocalDatabase.open()).readAllDays(), isEmpty);
     },
   );
 }

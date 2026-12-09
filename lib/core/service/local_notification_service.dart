@@ -15,14 +15,10 @@ class LocalNotificationService {
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
-  bool _ready = false;
+  late final Future<bool> _ready = _init();
   Future<void> _pendingSync = Future<void>.value();
 
-  Future<void> init() async {
-    if (kIsWeb) {
-      _ready = false;
-      return;
-    }
+  Future<bool> _init() async {
     try {
       tzdata.initializeTimeZones();
       try {
@@ -40,16 +36,17 @@ class LocalNotificationService {
             AndroidFlutterLocalNotificationsPlugin
           >()
           ?.requestNotificationsPermission();
-      _ready = true;
+      return true;
     } catch (e, st) {
-      _ready = false;
       debugPrint('Local notifications unavailable: $e\n$st');
+      return false;
     }
   }
 
   Future<void> resync(UserSettings settings, {WorkDay? today}) {
+    if (kIsWeb) return Future<void>.value();
     _pendingSync = _pendingSync.then((_) async {
-      if (!_ready) return;
+      if (!await _ready) return;
       try {
         await _reschedule(settings, today: today);
       } catch (error) {

@@ -36,6 +36,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   late DateTime _month;
   _HistoryFilter _filter = _HistoryFilter.all;
   final _search = TextEditingController();
+  late final _monthFormat = DateFormat('MMMM yyyy', 'pt_BR');
+  late final _weekdayFormat = DateFormat('EEE', 'pt_BR');
 
   @override
   void initState() {
@@ -58,7 +60,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         ref.watch(settingsProvider).valueOrNull ??
         UserSettings(schedules: UserSettings.defaultSchedules());
     final calc = ref.watch(calcProvider);
-    final title = DateFormat('MMMM yyyy', 'pt_BR').format(_month);
+    final title = _monthFormat.format(_month);
+    final balances = <WorkDay, DailyBalance>{};
+    DailyBalance balanceFor(WorkDay day) =>
+        balances.putIfAbsent(day, () => calc.dailyBalance(day, settings));
     var rows =
         allDays
             .where(
@@ -75,18 +80,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
 
     rows = rows.where((d) {
-      final bal = calc.dailyBalance(d, settings);
       switch (_filter) {
         case _HistoryFilter.all:
           return true;
         case _HistoryFilter.complete:
           return d.phase == PunchPhase.completed;
         case _HistoryFilter.incomplete:
-          return bal.incomplete;
+          return calc.isIncomplete(d);
         case _HistoryFilter.positive:
-          return bal.balance.inMinutes > 0;
+          return balanceFor(d).balance.inMinutes > 0;
         case _HistoryFilter.negative:
-          return bal.balance.isNegative;
+          return balanceFor(d).balance.isNegative;
         case _HistoryFilter.absence:
           return d.status == DayStatusKind.absence;
         case _HistoryFilter.medical:
@@ -112,138 +116,151 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-          children: [
-            AppReveal(
-              index: 0,
-              child: OutlinedTile(
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => setState(() {
-                        _month = DateTime(_month.year, _month.month - 1);
-                      }),
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                    Expanded(
-                      child: Text(
-                        '${title[0].toUpperCase()}${title.substring(1)}',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => setState(() {
-                        _month = DateTime(_month.year, _month.month + 1);
-                      }),
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Buscar observação…',
-                prefixIcon: Icon(Icons.search),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
+        body: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              sliver: SliverList.list(
                 children: [
-                  for (final f in _HistoryFilter.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        label: Text(_filterLabel(f)),
-                        selected: _filter == f,
-                        onSelected: (_) => setState(() => _filter = f),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (rows.isEmpty)
-              OutlinedTile(
-                child: Text(
-                  'Nenhum registro encontrado neste mês.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyLarge?.copyWith(color: colors.muted),
-                ),
-              )
-            else
-              ...rows.asMap().entries.map((entry) {
-                final i = entry.key;
-                final day = entry.value;
-                final bal = calc.dailyBalance(day, settings);
-                final weekday = DateFormat('EEE', 'pt_BR').format(day.date);
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: AppReveal(
-                    index: i + 1,
+                  AppReveal(
+                    index: 0,
                     child: OutlinedTile(
-                      onTap: () {
-                        final iso = day.dateOnly
-                            .toIso8601String()
-                            .split('T')
-                            .first;
-                        context.push('/day/$iso');
-                      },
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${day.date.day.toString().padLeft(2, '0')} · $weekday',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleSmall,
-                                ),
-                              ),
-                              Text(
-                                bal.balance.asSignedHoursMinutes,
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(
-                                      color: bal.balance.isNegative
-                                          ? colors.danger
-                                          : colors.success,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                              ),
-                            ],
+                          IconButton(
+                            onPressed: () => setState(() {
+                              _month = DateTime(_month.year, _month.month - 1);
+                            }),
+                            icon: const Icon(Icons.chevron_left),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${day.entryOf(TimeEntryType.clockIn)?.dateTime.asBrTime ?? '--:--'} → '
-                            '${day.entryOf(TimeEntryType.clockOut)?.dateTime.asBrTime ?? '--:--'}'
-                            ' · ${bal.worked.asHoursMinutes} / ${bal.expected.asHoursMinutes}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: colors.muted),
+                          Expanded(
+                            child: Text(
+                              '${title[0].toUpperCase()}${title.substring(1)}',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
                           ),
-                          if ((day.note ?? '').isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(day.note!),
-                          ],
+                          IconButton(
+                            onPressed: () => setState(() {
+                              _month = DateTime(_month.year, _month.month + 1);
+                            }),
+                            icon: const Icon(Icons.chevron_right),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                );
-              }),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      hintText: 'Buscar observação…',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final f in _HistoryFilter.values)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: FilterChip(
+                              label: Text(_filterLabel(f)),
+                              selected: _filter == f,
+                              onSelected: (_) => setState(() => _filter = f),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+              sliver: rows.isEmpty
+                  ? SliverToBoxAdapter(
+                      child: OutlinedTile(
+                        child: Text(
+                          'Nenhum registro encontrado neste mês.',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodyLarge?.copyWith(color: colors.muted),
+                        ),
+                      ),
+                    )
+                  : SliverList.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final day = rows[index];
+                        final bal = balanceFor(day);
+                        final weekday = _weekdayFormat.format(day.date);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: OutlinedTile(
+                            onTap: () {
+                              final iso = day.dateOnly
+                                  .toIso8601String()
+                                  .split('T')
+                                  .first;
+                              context.push('/day/$iso');
+                            },
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${day.date.day.toString().padLeft(2, '0')} · $weekday',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleSmall,
+                                      ),
+                                    ),
+                                    Text(
+                                      bal.balance.asSignedHoursMinutes,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            color: bal.balance.isNegative
+                                                ? colors.danger
+                                                : colors.success,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${day.entryOf(TimeEntryType.clockIn)?.dateTime.asBrTime ?? '--:--'} → '
+                                  '${day.entryOf(TimeEntryType.clockOut)?.dateTime.asBrTime ?? '--:--'}'
+                                  ' · ${bal.worked.asHoursMinutes} / ${bal.expected.asHoursMinutes}',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: colors.muted),
+                                ),
+                                if ((day.note ?? '').isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(day.note!),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ],
         ),
       ),

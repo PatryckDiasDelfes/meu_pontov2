@@ -24,8 +24,10 @@ final settingsProvider =
 
 class SettingsNotifier extends StateNotifier<AsyncValue<UserSettings>> {
   SettingsNotifier(this._ref) : super(const AsyncValue.loading()) {
-    _load();
+    initialLoad = _load();
   }
+
+  late final Future<void> initialLoad;
 
   final Ref _ref;
 
@@ -54,8 +56,10 @@ final workDaysProvider =
 
 class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
   WorkDaysNotifier(this._ref) : super(const AsyncValue.loading()) {
-    _load();
+    initialLoad = _load();
   }
+
+  late final Future<void> initialLoad;
 
   final Ref _ref;
   static const _uuid = Uuid();
@@ -65,7 +69,12 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
       final db = await _ref.read(databaseProvider.future);
       return db.readAllDays();
     });
-    if (mounted) state = result;
+    if (mounted &&
+        !(state.hasValue &&
+            result.hasValue &&
+            identical(state.valueOrNull, result.valueOrNull))) {
+      state = result;
+    }
   }
 
   Future<void> refresh() => _load();
@@ -120,11 +129,7 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     }
 
     final existing = origin == EntryOrigin.automatic
-        ? punchDayFor(
-            db.readAllDays(),
-            at,
-            allowOvernight: settings.allowOvernight,
-          )
+        ? punchDayFor(db.dayByDate, at, allowOvernight: settings.allowOvernight)
         : db.dayByDate(date);
     final day =
         existing ??
@@ -177,10 +182,8 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     final db = await _ref.read(databaseProvider.future);
     final calc = _ref.read(calcProvider);
     final settings = db.readSettings();
-    final days = db.readAllDays();
-    final idx = days.indexWhere((d) => d.id == dayId);
-    if (idx < 0) return 'Dia não encontrado.';
-    var day = days[idx];
+    var day = db.dayById(dayId);
+    if (day == null) return 'Dia não encontrado.';
     if (db.isMonthClosed(day.date.year, day.date.month)) {
       return 'Este mês está fechado. Reabra o mês para editar.';
     }
@@ -234,8 +237,7 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
   Future<TimeEntry?> undoPunch(TimeEntry entry) {
     final result = _pendingPunch.then((_) async {
       final db = await _ref.read(databaseProvider.future);
-      final days = db.readAllDays();
-      final day = days.where((day) => day.id == entry.workDayId).firstOrNull;
+      final day = db.dayById(entry.workDayId);
       if (day == null || db.isMonthClosed(day.date.year, day.date.month)) {
         return null;
       }
@@ -262,10 +264,8 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     required TimeEntryType type,
   }) async {
     final db = await _ref.read(databaseProvider.future);
-    final days = db.readAllDays();
-    final idx = days.indexWhere((d) => d.id == dayId);
-    if (idx < 0) return null;
-    final day = days[idx];
+    final day = db.dayById(dayId);
+    if (day == null) return null;
     final entry = day.entryOf(type);
     if (entry == null) return null;
     await db.upsertDay(
@@ -297,10 +297,9 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
     bool clearNote = false,
   }) async {
     final db = await _ref.read(databaseProvider.future);
-    final days = db.readAllDays();
-    final idx = days.indexWhere((d) => d.id == dayId);
-    if (idx < 0) return;
-    final updated = days[idx].copyWith(
+    final day = db.dayById(dayId);
+    if (day == null) return;
+    final updated = day.copyWith(
       status: status,
       note: note,
       expectedWork: expectedWork,
@@ -314,16 +313,10 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
 
   Future<void> markVacationRange(DateTime start, DateTime end) async {
     final db = await _ref.read(databaseProvider.future);
-    var cursor = DateTime(start.year, start.month, start.day);
-    final last = DateTime(end.year, end.month, end.day);
-    while (!cursor.isAfter(last)) {
-      final day = await db.ensureDay(cursor);
-      await db.upsertDay(day.copyWith(status: DayStatusKind.vacation));
-      cursor = cursor.add(const Duration(days: 1));
-    }
-    await db.addAudit(
-      'vacation_range',
-      detail: '${start.asBrDate}–${end.asBrDate}',
+    await db.markVacationRange(
+      start,
+      end,
+      auditDetail: '${start.asBrDate}–${end.asBrDate}',
     );
     await _load();
     notifyLocalDataChanged();
@@ -332,18 +325,14 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
 
 /// An open shift may continue on the calendar day after its start.
 WorkDay? punchDayFor(
-  List<WorkDay> days,
+  WorkDay? Function(DateTime) dayByDate,
   DateTime at, {
   required bool allowOvernight,
 }) {
-  final date = at.dateOnly;
-  final previousDate = DateTime(at.year, at.month, at.day - 1);
-  final today = days.where((day) => day.dateOnly == date).firstOrNull;
+  final today = dayByDate(at);
   if (!allowOvernight || (today?.entries.isNotEmpty ?? false)) return today;
 
-  final previous = days
-      .where((day) => day.dateOnly == previousDate)
-      .firstOrNull;
+  final previous = dayByDate(DateTime(at.year, at.month, at.day - 1));
   final clockIn = previous?.entryOf(TimeEntryType.clockIn);
   if (clockIn == null ||
       previous?.phase == PunchPhase.completed ||
@@ -356,14 +345,8 @@ WorkDay? punchDayFor(
 
 final todayProvider = Provider<AsyncValue<WorkDay?>>((ref) {
   final days = ref.watch(workDaysProvider);
-  return days.whenData((list) {
-    final now = DateTime.now();
-    final key = DateTime(now.year, now.month, now.day);
-    for (final d in list) {
-      if (d.dateOnly == key) return d;
-    }
-    return null;
-  });
+  final db = ref.watch(databaseProvider).valueOrNull;
+  return days.whenData((_) => db?.dayByDate(DateTime.now()));
 });
 
 final themeModeProvider = StateNotifierProvider<ThemeModeNotifier, ThemeMode>((

@@ -8,7 +8,6 @@ import '../../assets/app_assets.dart';
 import '../../core/providers/admin_providers.dart';
 import '../../core/providers/app_providers.dart';
 import '../../motion/app_brand_mark.dart';
-import '../../motion/app_motion.dart';
 import '../../motion/app_reveal.dart';
 import '../../theme/app_chrome.dart';
 import '../../theme/app_colors.dart';
@@ -28,9 +27,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     _boot();
   }
 
-  Future<void> _boot() async {
+  Future<void> _boot({bool retry = false}) async {
     try {
-      await _openApp();
+      await _openApp(retry: retry);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
@@ -39,25 +38,26 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   void _retry() {
     setState(() => _failed = false);
     ref.invalidate(databaseProvider);
-    _boot();
+    _boot(retry: true);
   }
 
-  Future<void> _openApp() async {
-    await Future<void>.delayed(AppMotion.md);
-    if (!mounted) return;
-    await ref.read(databaseProvider.future);
-    if (!mounted) return;
-    await ref.read(settingsProvider.notifier).reload();
-    if (!mounted) return;
-    await ref.read(workDaysProvider.notifier).refresh();
+  Future<void> _openApp({required bool retry}) async {
+    final settingsNotifier = ref.read(settingsProvider.notifier);
+    final daysNotifier = ref.read(workDaysProvider.notifier);
+    final sessionNotifier = ref.read(sessionUserProvider.notifier);
+    await Future.wait([
+      retry ? settingsNotifier.reload() : settingsNotifier.initialLoad,
+      retry ? daysNotifier.refresh() : daysNotifier.initialLoad,
+      retry ? sessionNotifier.reload() : sessionNotifier.initialLoad,
+    ]);
     if (!mounted) return;
     final settings = ref.read(settingsProvider).requireValue;
     ref.read(workDaysProvider).requireValue;
-    final today = ref.read(todayProvider).valueOrNull;
-    LocalNotificationService.instance.resync(settings, today: today);
-    await ref.read(sessionUserProvider.notifier).reload();
-    if (!mounted) return;
     final session = ref.read(sessionUserProvider).requireValue;
+    final today = ref.read(todayProvider).valueOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      LocalNotificationService.instance.resync(settings, today: today);
+    });
     if (!settings.onboardingDone) {
       context.go('/onboarding');
       return;

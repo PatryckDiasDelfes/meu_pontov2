@@ -13,6 +13,11 @@ class AppLocalDatabase {
 
   Map<String, String> _data;
   Future<void> _pendingWrite = Future<void>.value();
+  String? _cachedDaysJson;
+  List<WorkDay> _days = const [];
+  Map<DateTime, WorkDay> _daysByDate = const {};
+  Map<String, WorkDay> _daysById = const {};
+  final _encodedDay = Expando<String>();
 
   final SharedPreferences _prefs;
   static const _schemaVersion = 1;
@@ -45,7 +50,10 @@ class AppLocalDatabase {
     };
   }
 
-  Future<T> _write<T>(T Function(Map<String, String>) update) {
+  Future<T> _write<T>(
+    T Function(Map<String, String>) update, {
+    void Function()? onCommitted,
+  }) {
     // Read and update a copy after the preceding write has settled.
     final result = _pendingWrite.then((_) async {
       final next = Map<String, String>.of(_data);
@@ -60,6 +68,7 @@ class AppLocalDatabase {
         rethrow;
       }
       _data = next;
+      onCommitted?.call();
       return value;
     });
     _pendingWrite = result.then<void>(
@@ -118,33 +127,71 @@ class AppLocalDatabase {
   // ── Work days ─────────────────────────────────────────────────────────
 
   List<WorkDay> readAllDays() {
-    return _readList(_kDays).map(WorkDay.fromJson).toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
+    final raw = _data[_kDays];
+    if (raw != _cachedDaysJson) {
+      final days = _readList(_kDays).map(WorkDay.fromJson).toList()
+        ..sort((a, b) => a.date.compareTo(b.date));
+      _cacheDays(days, raw);
+    }
+    return _days;
+  }
+
+  void _cacheDays(List<WorkDay> days, String? raw) {
+    _days = List.unmodifiable(days);
+    _daysByDate = {};
+    _daysById = {};
+    for (final day in _days) {
+      _daysByDate.putIfAbsent(day.dateOnly, () => day);
+      _daysById.putIfAbsent(day.id, () => day);
+    }
+    _cachedDaysJson = raw;
   }
 
   WorkDay? dayByDate(DateTime date) {
-    final key = DateTime(date.year, date.month, date.day);
-    for (final d in readAllDays()) {
-      if (d.dateOnly == key) return d;
-    }
-    return null;
+    readAllDays();
+    return _daysByDate[DateTime(date.year, date.month, date.day)];
   }
+
+  WorkDay? dayById(String id) {
+    readAllDays();
+    return _daysById[id];
+  }
+
+  Future<T> _writeDays<T>(
+    T Function(List<WorkDay>, Map<String, String>) update,
+  ) {
+    late List<WorkDay> days;
+    late String encoded;
+    return _write((next) {
+      days = readAllDays().toList();
+      final result = update(days, next);
+      days.sort((a, b) => a.date.compareTo(b.date));
+      // Reuse the serialized representation of dates unchanged by this write.
+      final rows = days.map(
+        (day) => _encodedDay[day] ??= jsonEncode(day.toJson()),
+      );
+      encoded = '[${rows.join(',')}]';
+      next[_kDays] = encoded;
+      return result;
+    }, onCommitted: () => _cacheDays(days, encoded));
+  }
+
+  WorkDay _newDay(DateTime date) =>
+      WorkDay(id: _uuid.v4(), date: date, status: DayStatusKind.normal);
 
   Future<WorkDay> upsertDay(
     WorkDay day, {
     String? auditAction,
     String? auditDetail,
-  }) => _write((next) {
-    final list = readAllDays();
-    final idx = list.indexWhere(
+  }) => _writeDays((days, next) {
+    final idx = days.indexWhere(
       (d) => d.id == day.id || d.dateOnly == day.dateOnly,
     );
     if (idx >= 0) {
-      list[idx] = day;
+      days[idx] = day;
     } else {
-      list.add(day);
+      days.add(day);
     }
-    next[_kDays] = jsonEncode(list.map((item) => item.toJson()).toList());
     if (auditAction != null) {
       next[_kAudit] = _encodeAudit([
         _auditEntry(auditAction, detail: auditDetail),
@@ -157,23 +204,46 @@ class AppLocalDatabase {
   Future<WorkDay> ensureDay(DateTime date) {
     final existing = dayByDate(date);
     if (existing != null) return Future.value(existing);
-    return _write((next) {
-      final existing = dayByDate(date);
+    final dateOnly = DateTime(date.year, date.month, date.day);
+    return _writeDays((days, _) {
+      final existing = dayByDate(dateOnly);
       if (existing != null) return existing;
-      final day = WorkDay(
-        id: _uuid.v4(),
-        date: DateTime(date.year, date.month, date.day),
-        status: DayStatusKind.normal,
-      );
-      final days = [...readAllDays(), day];
-      next[_kDays] = jsonEncode(days.map((item) => item.toJson()).toList());
+      final day = _newDay(dateOnly);
+      days.add(day);
       return day;
     });
   }
 
-  Future<void> deleteDay(String id) => _write((next) {
-    final remaining = readAllDays().where((day) => day.id != id);
-    next[_kDays] = jsonEncode(remaining.map((day) => day.toJson()).toList());
+  Future<void> deleteDay(String id) => _writeDays((days, _) {
+    days.removeWhere((day) => day.id == id);
+  });
+
+  Future<void> markVacationRange(
+    DateTime start,
+    DateTime end, {
+    required String auditDetail,
+  }) => _writeDays((days, next) {
+    final indices = <DateTime, int>{};
+    for (var i = 0; i < days.length; i++) {
+      indices.putIfAbsent(days[i].dateOnly, () => i);
+    }
+    final last = DateTime(end.year, end.month, end.day);
+    for (
+      var date = DateTime(start.year, start.month, start.day);
+      !date.isAfter(last);
+      date = DateTime(date.year, date.month, date.day + 1)
+    ) {
+      final index = indices[date];
+      if (index == null) {
+        days.add(_newDay(date).copyWith(status: DayStatusKind.vacation));
+      } else {
+        days[index] = days[index].copyWith(status: DayStatusKind.vacation);
+      }
+    }
+    next[_kAudit] = _encodeAudit([
+      _auditEntry('vacation_range', detail: auditDetail),
+      ...readAudit(),
+    ]);
   });
 
   List<WorkDay> daysInMonth(int year, int month) {

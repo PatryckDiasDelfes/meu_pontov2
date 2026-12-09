@@ -67,17 +67,17 @@ class TimeEntry {
 }
 
 class WorkDay {
-  const WorkDay({
+  WorkDay({
     required this.id,
     required this.date,
     required this.status,
-    this.entries = const [],
+    List<TimeEntry> entries = const [],
     this.note,
     this.expectedWork,
     this.expectedBreak,
     this.closedMonth = false,
     this.overtimeMark,
-  });
+  }) : entries = List.unmodifiable(entries);
 
   final String id;
   final DateTime date;
@@ -89,29 +89,41 @@ class WorkDay {
   final bool closedMonth;
   final OvertimeMark? overtimeMark;
 
-  DateTime get dateOnly => DateTime(date.year, date.month, date.day);
+  late final DateTime dateOnly = DateTime(date.year, date.month, date.day);
 
   List<TimeEntry> entriesOf(TimeEntryType type) =>
       chronologicalEntries.where((entry) => entry.type == type).toList();
 
   /// Returns the first occurrence for compatibility with legacy screens.
   TimeEntry? entryOf(TimeEntryType type) {
-    final matches = entriesOf(type);
-    return matches.isEmpty ? null : matches.first;
+    for (final entry in chronologicalEntries) {
+      if (entry.type == type) return entry;
+    }
+    return null;
   }
 
   TimeEntry? lastEntryOf(TimeEntryType type) {
-    final matches = entriesOf(type);
-    return matches.isEmpty ? null : matches.last;
+    for (final entry in chronologicalEntries.reversed) {
+      if (entry.type == type) return entry;
+    }
+    return null;
   }
 
-  List<TimeEntry> get chronologicalEntries {
-    final indexed = entries.indexed.toList()
-      ..sort((a, b) {
-        final byTime = a.$2.dateTime.compareTo(b.$2.dateTime);
-        return byTime == 0 ? a.$1.compareTo(b.$1) : byTime;
-      });
-    return indexed.map((item) => item.$2).toList();
+  late final List<TimeEntry> chronologicalEntries = _sortEntries();
+
+  List<TimeEntry> _sortEntries() {
+    // Most days are already ordered, including ties in insertion order.
+    for (var i = 1; i < entries.length; i++) {
+      if (entries[i].dateTime.isBefore(entries[i - 1].dateTime)) {
+        final indexed = entries.indexed.toList()
+          ..sort((a, b) {
+            final byTime = a.$2.dateTime.compareTo(b.$2.dateTime);
+            return byTime == 0 ? a.$1.compareTo(b.$1) : byTime;
+          });
+        return List.unmodifiable(indexed.map((item) => item.$2));
+      }
+    }
+    return entries;
   }
 
   PunchPhase get phase {

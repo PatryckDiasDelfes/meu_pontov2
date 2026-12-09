@@ -32,18 +32,41 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   Timer? _clock;
   DateTime _now = DateTime.now();
+  DateTime? _overnightUntil;
+  late final _seconds = ValueNotifier(_now);
+  late final _weekdayFormat = DateFormat('EEEE', 'pt_BR');
+  late final _dateFormat = DateFormat("d 'de' MMMM", 'pt_BR');
 
   @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) {
+      if (_clock != null) return;
+      _now = DateTime.now();
+      _seconds.value = _now;
+      _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+        final now = DateTime.now();
+        _seconds.value = now;
+        final cutoff = _overnightUntil;
+        if (now.dateOnly != _now.dateOnly ||
+            now.hour != _now.hour ||
+            now.minute != _now.minute ||
+            (cutoff != null &&
+                _now.isBefore(cutoff) &&
+                !now.isBefore(cutoff))) {
+          setState(() => _now = now);
+        }
+      });
+    } else {
+      _clock?.cancel();
+      _clock = null;
+    }
   }
 
   @override
   void dispose() {
     _clock?.cancel();
+    _seconds.dispose();
     super.dispose();
   }
 
@@ -74,22 +97,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final settings = ref.watch(settingsProvider).valueOrNull;
-    final dayAsync = ref
-        .watch(workDaysProvider)
-        .whenData(
-          (days) => punchDayFor(
-            days,
-            _now,
-            allowOvernight: settings?.allowOvernight ?? false,
-          ),
-        );
+    final db = ref.watch(databaseProvider).valueOrNull;
+    final dayAsync = ref.watch(workDaysProvider).whenData((_) {
+      if (db == null) return null;
+      return punchDayFor(
+        db.dayByDate,
+        _now,
+        allowOvernight: settings?.allowOvernight ?? false,
+      );
+    });
+    final activeDay = dayAsync.valueOrNull;
+    _overnightUntil = activeDay?.dateOnly == _now.dateOnly
+        ? null
+        : activeDay
+              ?.entryOf(TimeEntryType.clockIn)
+              ?.dateTime
+              .add(const Duration(days: 1));
     final bank = ref.watch(bankTotalProvider);
     final calc = ref.watch(calcProvider);
     final name = settings?.displayName.trim().isNotEmpty == true
         ? settings!.displayName.trim()
         : 'Você';
-    final weekday = DateFormat('EEEE', 'pt_BR').format(_now);
-    final dateLine = DateFormat("d 'de' MMMM", 'pt_BR').format(_now);
+    final weekday = _weekdayFormat.format(_now);
+    final dateLine = _dateFormat.format(_now);
 
     return ChromeScope(
       top: colors.background,
@@ -139,11 +169,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ).textTheme.bodyMedium?.copyWith(color: colors.muted),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        _now.asBrClockTime,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: AppColors.primaryDark,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      ValueListenableBuilder(
+                        valueListenable: _seconds,
+                        builder: (context, now, _) => Text(
+                          now.asBrClockTime,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                color: AppColors.primaryDark,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                         ),
                       ),
                     ],
@@ -254,29 +290,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                AppReveal(
-                  index: 2,
-                  child: AppPressable(
-                    onTap: completed
-                        ? () {}
-                        : () => registerQuickPunch(context, ref, workDay),
-                    child: AnimatedContainer(
-                      duration: AppMotion.md,
-                      height: 56,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: completed ? colors.success : AppColors.primary,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        completed
-                            ? 'EXPEDIENTE FINALIZADO'
-                            : workDay.phase.buttonLabel.toUpperCase(),
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                        ),
+                AppPressable(
+                  onTap: completed
+                      ? () {}
+                      : () => registerQuickPunch(context, ref, workDay),
+                  child: AnimatedContainer(
+                    duration: AppMotion.md,
+                    height: 56,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: completed ? colors.success : AppColors.primary,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      completed
+                          ? 'EXPEDIENTE FINALIZADO'
+                          : workDay.phase.buttonLabel.toUpperCase(),
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
                       ),
                     ),
                   ),
@@ -361,6 +394,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           day: workDay,
                           settings: userSettings,
                           bank: bank,
+                          balance: balance,
                           now: _now,
                         ),
                       ],
@@ -525,30 +559,32 @@ class _ExitHints extends ConsumerWidget {
     required this.day,
     required this.settings,
     required this.bank,
+    required this.balance,
     required this.now,
   });
 
   final WorkDay day;
   final UserSettings settings;
   final Duration bank;
+  final DailyBalance balance;
   final DateTime now;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final calc = ref.watch(calcProvider);
     final colors = AppColors.of(context);
-    final normal = calc.expectedExit(day, settings);
+    final normal = balance.expectedExit;
     final ifNow = calc.simulateExit(day, settings, now);
     DateTime? zeroBank;
     if (day.entryOf(TimeEntryType.clockIn) != null &&
         day.phase != PunchPhase.completed &&
-        calc.dailyBalance(day, settings).hasExpectation) {
-      final expected = calc.expectedFor(day, settings);
+        balance.hasExpectation) {
+      final expected = balance.expected;
       final needed = expected - bank;
       final clockIn = day.entryOf(TimeEntryType.clockIn)!.dateTime;
       final br = calc.expectedBreakFor(day, settings);
       final breakTaken = day.entryOf(TimeEntryType.breakEnd) != null
-          ? calc.breakDuration(day, allowOvernight: settings.allowOvernight)
+          ? balance.breakDuration
           : br;
       final workNeeded = needed.isNegative ? expected : needed;
       zeroBank = clockIn
