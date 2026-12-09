@@ -68,17 +68,20 @@ class CloudSyncService {
     if (!canSync) return;
   }
 
-  /// Merge policy used when cloud + local both have the same day.
+  /// Merge records by stable entry ID, retaining multiple breaks in one shift.
   WorkDay mergeDay(WorkDay local, WorkDay cloud) {
-    final byType = <String, TimeEntry>{};
-    for (final e in [...cloud.entries, ...local.entries]) {
-      final prev = byType[e.type.name];
-      if (prev == null || e.updatedAt.isAfter(prev.updatedAt)) {
-        byType[e.type.name] = e;
+    final byId = <String, TimeEntry>{};
+    for (final entry in [...cloud.entries, ...local.entries]) {
+      final previous = byId[entry.id];
+      if (previous == null || entry.updatedAt.isAfter(previous.updatedAt)) {
+        byId[entry.id] = entry;
       }
     }
-    final entries = byType.values.toList()
-      ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    final entries = byId.values.toList()
+      ..sort((a, b) {
+        final byDate = a.dateTime.compareTo(b.dateTime);
+        return byDate != 0 ? byDate : a.id.compareTo(b.id);
+      });
     final note = (local.note?.isNotEmpty ?? false) ? local.note : cloud.note;
     return local.copyWith(
       entries: entries,
