@@ -12,7 +12,9 @@ import '../../theme/app_colors.dart';
 import '../../ui/outlined_tile.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
-  const OnboardingScreen({super.key});
+  const OnboardingScreen({super.key, this.nextLocation = '/home'});
+
+  final String nextLocation;
 
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -50,7 +52,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
     await ref.read(workDaysProvider.notifier).ensureToday();
     if (!mounted) return;
-    context.go('/home');
+    context.go(widget.nextLocation);
   }
 
   @override

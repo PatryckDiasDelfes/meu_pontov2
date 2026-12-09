@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="punch_widget_title">Meu Ponto</string>
+    <string name="punch_widget_open">Abrir para registrar</string>
+    <string name="punch_widget_last">Última batida às %1$s</string>
+</resources>

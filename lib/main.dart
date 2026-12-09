@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/providers/app_providers.dart';
+import 'features/punch_widget/punch_widget_sync.dart';
 import 'features/security/app_lock.dart';
 import 'motion/app_motion.dart';
 import 'router/app_router.dart';
@@ -22,6 +23,7 @@ class FlutterGoApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(punchWidgetSyncProvider);
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     return MaterialApp.router(
