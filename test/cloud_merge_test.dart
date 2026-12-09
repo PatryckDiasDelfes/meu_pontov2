@@ -96,6 +96,6 @@ void main() {
     expect(merged.entries, hasLength(5));
     expect(merged.entriesOf(TimeEntryType.breakStart), hasLength(2));
     expect(merged.entriesOf(TimeEntryType.breakEnd), hasLength(2));
-    expect(merged.phase, PunchPhase.needBreakStart);
+    expect(merged.phase, PunchPhase.needClockOut);
   });
 }
