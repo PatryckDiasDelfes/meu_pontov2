@@ -19,6 +19,19 @@ class WidgetPunchScreen extends ConsumerStatefulWidget {
 
 class _WidgetPunchScreenState extends ConsumerState<WidgetPunchScreen> {
   bool _saving = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   Future<void> _confirm(WorkDay? displayed, TimeEntryType type) async {
     if (_saving) return;
@@ -90,6 +103,7 @@ class _WidgetPunchScreenState extends ConsumerState<WidgetPunchScreen> {
     } else {
       content = PunchConfirmation(
         type: type,
+        saving: _saving,
         onConfirm: _saving ? null : () => _confirm(day, type),
         onCancel: _saving ? null : () => context.go('/home'),
       );

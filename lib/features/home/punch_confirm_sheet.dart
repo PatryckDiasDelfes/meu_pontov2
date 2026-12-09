@@ -39,11 +39,13 @@ class PunchConfirmation extends StatelessWidget {
     required this.onConfirm,
     required this.onCancel,
     this.at,
+    this.saving = false,
     super.key,
   });
 
   final TimeEntryType type;
   final DateTime? at;
+  final bool saving;
   final VoidCallback? onConfirm;
   final VoidCallback? onCancel;
 
@@ -69,7 +71,10 @@ class PunchConfirmation extends StatelessWidget {
           ).textTheme.bodyLarge?.copyWith(color: colors.muted),
         ),
         const SizedBox(height: 24),
-        FilledButton(onPressed: onConfirm, child: const Text('Confirmar')),
+        FilledButton(
+          onPressed: onConfirm,
+          child: Text(saving ? 'Salvando…' : 'Confirmar'),
+        ),
         const SizedBox(height: 8),
         AppPressable(
           onTap: onCancel,

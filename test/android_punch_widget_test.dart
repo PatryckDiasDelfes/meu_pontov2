@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +94,30 @@ void main() {
     expect(find.text('Desfazer'), findsOneWidget);
     await tester.tap(find.text('Desfazer'));
     await tester.pumpAndSettle();
+    expect(db.readAllDays().single.entries, isEmpty);
+
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    await binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.navigation.name,
+      SystemChannels.navigation.codec.encodeMethodCall(
+        const MethodCall('pushRouteInformation', {
+          'location': WidgetPunchScreen.location,
+        }),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Desbloquear Meu Ponto'), findsOneWidget);
+    expect(confirm, findsNothing);
+    await tester.enterText(find.byType(TextField), '1234');
+    await tester.tap(find.text('Desbloquear'));
+    await tester.pumpAndSettle();
+    expect(confirm, findsOneWidget);
     expect(db.readAllDays().single.entries, isEmpty);
   });
 

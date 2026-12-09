@@ -13,18 +13,23 @@ class PunchWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val current = prefs.getLong("validUntil", 0L) > System.currentTimeMillis()
-        val label = if (current) prefs.getString("label", null) else null
+        val label = (if (current) prefs.getString("label", null) else null)
+            ?: context.getString(R.string.punch_widget_open)
         val lastPunch = if (current) prefs.getString("lastPunch", null) else null
+        val lastPunchLabel = lastPunch?.let { context.getString(R.string.punch_widget_last, it) }
         val intent = Intent(context, MainActivity::class.java)
             .setAction(OPEN_PUNCH)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         val views = RemoteViews(context.packageName, R.layout.punch_widget).apply {
-            setTextViewText(R.id.punch_widget_action, label ?: context.getString(R.string.punch_widget_open))
-            setViewVisibility(R.id.punch_widget_last, if (lastPunch == null) View.GONE else View.VISIBLE)
-            if (lastPunch != null) {
-                setTextViewText(R.id.punch_widget_last, context.getString(R.string.punch_widget_last, lastPunch))
-            }
+            setTextViewText(R.id.punch_widget_action, label)
+            setViewVisibility(R.id.punch_widget_last, if (lastPunchLabel == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.punch_widget_last, lastPunchLabel.orEmpty())
+            setContentDescription(
+                R.id.punch_widget_root,
+                listOfNotNull(context.getString(R.string.punch_widget_title), label, lastPunchLabel)
+                    .joinToString(". "),
+            )
             setOnClickPendingIntent(R.id.punch_widget_root, open)
         }
         manager.updateAppWidget(appWidgetIds, views)

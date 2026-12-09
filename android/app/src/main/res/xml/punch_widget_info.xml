@@ -4,6 +4,7 @@
     android:previewLayout="@layout/punch_widget"
     android:minWidth="180dp"
     android:minHeight="88dp"
+    android:minResizeWidth="180dp"
     android:targetCellWidth="3"
     android:targetCellHeight="2"
     android:resizeMode="horizontal"
