@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/providers/admin_providers.dart';
+import '../core/providers/app_providers.dart';
 import '../features/admin/admin_users_screen.dart';
 import '../features/auth/account_status_screen.dart';
 import '../features/auth/sign_in_screen.dart';
@@ -17,6 +18,7 @@ import '../features/more/more_screen.dart';
 import '../features/notifications/notifications_settings_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/privacy/privacy_screen.dart';
+import '../features/punch_widget/widget_punch_screen.dart';
 import '../features/reports/reports_screen.dart';
 import '../features/schedule/schedule_settings_screen.dart';
 import '../features/security/security_screen.dart';
@@ -42,7 +44,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
       final repository = await ref.read(adminRepositoryProvider.future);
       final account = repository.currentUser();
-      return account != null && !account.canUseApp ? '/account-status' : null;
+      if (account != null && !account.canUseApp) return '/account-status';
+      if (location == WidgetPunchScreen.location) {
+        await ref.read(settingsProvider.notifier).initialLoad;
+        if (ref.read(settingsProvider).valueOrNull?.onboardingDone == false) {
+          return '/onboarding?from=widget';
+        }
+      }
+      return null;
     },
     routes: [
       GoRoute(
@@ -51,9 +60,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             AppMotion.page(state: state, child: const SplashScreen()),
       ),
       GoRoute(
-        path: '/onboarding',
+        path: WidgetPunchScreen.location,
         pageBuilder: (context, state) =>
-            AppMotion.page(state: state, child: const OnboardingScreen()),
+            AppMotion.page(state: state, child: const WidgetPunchScreen()),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        pageBuilder: (context, state) => AppMotion.page(
+          state: state,
+          child: state.uri.queryParameters['from'] == 'widget'
+              ? const OnboardingScreen(nextLocation: WidgetPunchScreen.location)
+              : const OnboardingScreen(),
+        ),
       ),
       GoRoute(
         path: '/sign-in',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,13 +22,14 @@ Future<void> registerQuickPunch(
   await submitPunch(context, ref, type: type, at: DateTime.now());
 }
 
-Future<void> submitPunch(
+Future<bool> submitPunch(
   BuildContext context,
   WidgetRef ref, {
   required TimeEntryType type,
   required DateTime at,
 }) async {
   final notifier = ref.read(workDaysProvider.notifier);
+  final container = ProviderScope.containerOf(context, listen: false);
   HapticFeedback.lightImpact();
   final ({TimeEntry? entry, String? error}) result;
   try {
@@ -37,13 +40,13 @@ Future<void> submitPunch(
         const SnackBar(content: Text('Não foi possível salvar a batida.')),
       );
     }
-    return;
+    return false;
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return result.error == null;
   final error = result.error;
   if (error != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-    return;
+    return false;
   }
   final entry = result.entry!;
   final messenger = ScaffoldMessenger.of(context);
@@ -61,7 +64,7 @@ Future<void> submitPunch(
             } catch (_) {
               // Report failed writes using the same feedback as stale actions.
             }
-            if (!context.mounted) return;
+            if (!messenger.mounted) return;
             if (undone == null) {
               messenger.showSnackBar(
                 const SnackBar(
@@ -70,15 +73,16 @@ Future<void> submitPunch(
               );
               return;
             }
-            await _resyncReminders(ref);
+            await _resyncReminders(container);
           },
         ),
       ),
     );
-  await _resyncReminders(ref);
+  unawaited(_resyncReminders(container));
+  return true;
 }
 
-Future<void> _resyncReminders(WidgetRef ref) async {
+Future<void> _resyncReminders(ProviderContainer ref) async {
   final settings = ref.read(settingsProvider).valueOrNull;
   final today = ref.read(todayProvider).valueOrNull;
   if (settings != null) {

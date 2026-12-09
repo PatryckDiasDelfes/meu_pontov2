@@ -151,6 +151,8 @@ class _AppLockState extends ConsumerState<AppLock> with WidgetsBindingObserver {
                         TextField(
                           controller: _input,
                           obscureText: true,
+                          enableInteractiveSelection: false,
+                          contextMenuBuilder: null,
                           maxLength: 6,
                           enabled: !_checking,
                           keyboardType: TextInputType.number,
