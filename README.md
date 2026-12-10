@@ -22,7 +22,7 @@ O resultado Web fica em `build/web`. Publique essa pasta com HTTPS. Antes de tro
 
 ## Android
 
-O identificador Android adotado nesta versão é `com.patryckdias.meuponto`. Alterá-lo depois da publicação será tratado como um novo aplicativo pelo Android e pelas lojas.
+O identificador Android adotado nesta versão é `com.patryckdias.meuponto`. A base anterior usava `com.example.meu_ponto`; por isso, esta versão será instalada como um aplicativo separado, não como atualização direta. Antes de instalar, abra a versão antiga, exporte um backup JSON e mantenha-a instalada até confirmar que o backup foi importado corretamente na nova versão. Alterar o identificador depois da publicação também será tratado como um novo aplicativo pelo Android e pelas lojas.
 
 O workflow **Android QA APK** gera um APK de validação assinado com a chave de debug quando a keystore de produção não está presente. Esse artefato serve para testes e não deve ser distribuído como release público.
 
