@@ -9,7 +9,7 @@ plugins {
 val releaseKeysFile = rootProject.file("key.properties")
 val releaseKeys = Properties().apply {
     if (releaseKeysFile.isFile) {
-        releaseKeysFile.inputStream().use(::load)
+        releaseKeysFile.inputStream().use { load(it) }
         listOf("storeFile", "storePassword", "keyAlias", "keyPassword").forEach { key ->
             require(!getProperty(key).isNullOrBlank()) {
                 "Missing '$key' in android/key.properties"
