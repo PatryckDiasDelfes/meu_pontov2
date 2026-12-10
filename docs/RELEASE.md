@@ -2,7 +2,7 @@
 
 ## Application identity
 
-The Android application ID and namespace are `com.patryckdias.meuponto`. This identifier is part of the app's published identity. Changing it after distribution creates a separate Android application; do not change it casually.
+The Android application ID and namespace are `com.patryckdias.meuponto`. This identifier is part of the app's published identity. The previous project identifier was `com.example.meu_ponto`. Therefore, this package change installs as a separate app instead of updating the previous installation. Before installing this build over your test workflow, export a JSON backup from the old app, install the new app, restore the backup, and verify the records before uninstalling the old app. Changing the identifier after distribution also creates a separate Android application; do not change it casually.
 
 ## Generate the upload keystore
 
