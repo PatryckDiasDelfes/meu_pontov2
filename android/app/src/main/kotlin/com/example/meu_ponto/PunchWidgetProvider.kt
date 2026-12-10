@@ -1,4 +1,4 @@
-package com.example.meu_ponto
+package com.patryckdias.meuponto
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -36,7 +36,7 @@ class PunchWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val OPEN_PUNCH = "com.example.meu_ponto.OPEN_WIDGET_PUNCH"
+        const val OPEN_PUNCH = "com.patryckdias.meuponto.OPEN_WIDGET_PUNCH"
         const val PUNCH_ROUTE = "/widget-punch"
         private const val PREFERENCES = "punch_widget"
 
