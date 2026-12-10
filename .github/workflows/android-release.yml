@@ -93,9 +93,13 @@ jobs:
           flutter build appbundle --release --no-pub
 
       - name: Verify APK signature
+        shell: bash
         run: |
+          set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
-          apksigner verify --verbose --print-certs "${APK}"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "${APKSIGNER}"
+          "${APKSIGNER}" verify --verbose --print-certs "${APK}"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
