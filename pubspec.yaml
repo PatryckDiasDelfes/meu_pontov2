@@ -1,7 +1,7 @@
 name: quero_que_voc_desenvolva
 description: Meu Ponto — controle pessoal de jornada e banco de horas
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: ^3.13.0
