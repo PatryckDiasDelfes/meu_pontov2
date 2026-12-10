@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and replace every placeholder.
+# storeFile is relative to the android/ directory.
+storeFile=app/meu-ponto-upload.jks
+storePassword=CHANGE_ME
+keyAlias=meu-ponto-upload
+keyPassword=CHANGE_ME
