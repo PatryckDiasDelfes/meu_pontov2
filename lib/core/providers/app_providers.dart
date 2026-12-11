@@ -265,7 +265,9 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
   }) async {
     final db = await _ref.read(databaseProvider.future);
     final day = db.dayById(dayId);
-    if (day == null) return null;
+    if (day == null || db.isMonthClosed(day.date.year, day.date.month)) {
+      return null;
+    }
     final entry = day.entryOf(type);
     if (entry == null) return null;
     await db.upsertDay(
@@ -283,7 +285,23 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
   Future<void> restoreEntry(WorkDay day, TimeEntry entry) async {
     final db = await _ref.read(databaseProvider.future);
     final current = db.dayByDate(day.date) ?? day;
-    await db.upsertDay(current.copyWith(entries: [...current.entries, entry]));
+    if (db.isMonthClosed(current.date.year, current.date.month) ||
+        entry.workDayId != current.id ||
+        current.entries.any((existing) => existing.id == entry.id)) {
+      return;
+    }
+    final updated = current.copyWith(entries: [...current.entries, entry]);
+    final settings = db.readSettings();
+    final error = _ref.read(calcProvider).validateEntries(
+      updated,
+      allowOvernight: settings.allowOvernight,
+    );
+    if (error != null) return;
+    await db.upsertDay(
+      updated,
+      auditAction: 'entry_restored',
+      auditDetail: entry.type.labelPt,
+    );
     await _load();
     _ref.invalidate(todayProvider);
     notifyLocalDataChanged();
@@ -298,7 +316,9 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
   }) async {
     final db = await _ref.read(databaseProvider.future);
     final day = db.dayById(dayId);
-    if (day == null) return;
+    if (day == null || db.isMonthClosed(day.date.year, day.date.month)) {
+      return;
+    }
     final updated = day.copyWith(
       status: status,
       note: note,
@@ -313,10 +333,20 @@ class WorkDaysNotifier extends StateNotifier<AsyncValue<List<WorkDay>>> {
 
   Future<void> markVacationRange(DateTime start, DateTime end) async {
     final db = await _ref.read(databaseProvider.future);
+    final first = DateTime(start.year, start.month, start.day);
+    final last = DateTime(end.year, end.month, end.day);
+    if (last.isBefore(first)) return;
+    for (
+      var date = first;
+      !date.isAfter(last);
+      date = DateTime(date.year, date.month, date.day + 1)
+    ) {
+      if (db.isMonthClosed(date.year, date.month)) return;
+    }
     await db.markVacationRange(
-      start,
-      end,
-      auditDetail: '${start.asBrDate}–${end.asBrDate}',
+      first,
+      last,
+      auditDetail: '${first.asBrDate}–${last.asBrDate}',
     );
     await _load();
     notifyLocalDataChanged();
