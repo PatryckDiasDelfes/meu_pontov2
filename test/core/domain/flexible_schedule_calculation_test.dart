@@ -135,8 +135,6 @@ void main() {
     expect(calculator.accumulateBank(days: [day], settings: settings),
         const Duration(minutes: 20));
   });
-}
-
 
   test('expectativa de trabalho respeita a escala flexível no fechamento', () {
     final date = DateTime(2026, 12, 10);
@@ -180,3 +178,4 @@ void main() {
       isTrue,
     );
   });
+}
