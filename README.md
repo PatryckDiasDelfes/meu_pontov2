@@ -4,7 +4,7 @@ Aplicativo Flutter offline-first para controle pessoal de jornada, batidas, esca
 
 ## Requisitos
 
-- Flutter 3.44.0 (canal stable)
+- Flutter 3.50.3 (canal stable)
 - Dart 3.13 ou superior
 - Java 17 para builds Android
 
