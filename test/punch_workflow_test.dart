@@ -82,47 +82,50 @@ void main() {
     expect(db.readAllDays().single.entries.length, 1);
   });
 
-  test('mês fechado bloqueia exclusão, restauração e alteração de status', () async {
-  final container = ProviderContainer();
-  addTearDown(container.dispose);
-  final db = await container.read(databaseProvider.future);
-  final workDays = container.read(workDaysProvider.notifier);
-  final date = DateTime(2025, 2, 10);
-  final day = await workDays.ensureDate(date);
-  final result = await workDays.registerPunch(
-    type: TimeEntryType.clockIn,
-    at: DateTime(2025, 2, 10, 8),
-  );
-  final entry = result.entry!;
-  await db.closeMonth(
-    ClosedMonth(
-      yearMonth: '2025-02',
-      closedAt: DateTime(2025, 3, 1),
-      summary: const {},
-    ),
-  );
+  test(
+    'mês fechado bloqueia exclusão, restauração e alteração de status',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final db = await container.read(databaseProvider.future);
+      final workDays = container.read(workDaysProvider.notifier);
+      final date = DateTime(2025, 2, 10);
+      final day = await workDays.ensureDate(date);
+      final result = await workDays.registerPunch(
+        type: TimeEntryType.clockIn,
+        at: DateTime(2025, 2, 10, 8),
+      );
+      final entry = result.entry!;
+      await db.closeMonth(
+        ClosedMonth(
+          yearMonth: '2025-02',
+          closedAt: DateTime(2025, 3, 1),
+          summary: const {},
+        ),
+      );
 
-  expect(
-    await workDays.deleteEntry(
-      dayId: day.id,
-      type: TimeEntryType.clockIn,
-    ),
-    isNull,
-  );
+      expect(
+        await workDays.deleteEntry(
+          dayId: day.id,
+          type: TimeEntryType.clockIn,
+        ),
+        isNull,
+      );
 
-  // Simulate an older UI undo callback arriving after the month was closed.
-  await db.upsertDay(day.copyWith(entries: const []));
-  await workDays.restoreEntry(day, entry);
-  await workDays.updateDayMeta(
-    dayId: day.id,
-    status: DayStatusKind.absence,
-    note: 'Alteração não permitida',
-  );
+      // Simulate an older UI undo callback arriving after the month was closed.
+      await db.upsertDay(day.copyWith(entries: const []));
+      await workDays.restoreEntry(day, entry);
+      await workDays.updateDayMeta(
+        dayId: day.id,
+        status: DayStatusKind.absence,
+        note: 'Alteração não permitida',
+      );
 
-  final unchanged = db.dayById(day.id)!;
-  expect(unchanged.entries, isEmpty);
-  expect(unchanged.status, DayStatusKind.normal);
-  expect(unchanged.note, isNull);
-  expect(db.isMonthClosed(2025, 2), isTrue);
-  });
+      final unchanged = db.dayById(day.id)!;
+      expect(unchanged.entries, isEmpty);
+      expect(unchanged.status, DayStatusKind.normal);
+      expect(unchanged.note, isNull);
+      expect(db.isMonthClosed(2025, 2), isTrue);
+    },
+  );
 }
