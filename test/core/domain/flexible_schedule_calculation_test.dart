@@ -164,18 +164,26 @@ void main() {
     expect(calculator.hasExpectedWork(null, date, planned), isTrue);
     expect(calculator.hasExpectedWork(null, date, onDemand), isFalse);
     expect(calculator.hasExpectedWork(null, date, dayOff), isFalse);
+    final explicitDay = WorkDay(
+      id: 'explicit',
+      date: date,
+      status: DayStatusKind.normal,
+      expectedWork: const Duration(hours: 6),
+    );
     expect(
-      calculator.hasExpectedWork(
-        WorkDay(
-          id: 'explicit',
-          date: date,
-          status: DayStatusKind.normal,
-          expectedWork: const Duration(hours: 6),
-        ),
-        date,
-        onDemand,
-      ),
+      calculator.hasExpectedWork(explicitDay, date, onDemand),
       isTrue,
+    );
+
+    final dateOff = onDemand.copyWith(
+      flexibleSchedule: onDemand.flexibleSchedule!.withDate(
+        date,
+        const DaySchedule(kind: ScheduledDayKind.dayOff),
+      ),
+    );
+    expect(
+      calculator.hasExpectedWork(explicitDay, date, dateOff),
+      isFalse,
     );
   });
 }
