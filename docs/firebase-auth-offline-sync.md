@@ -1,56 +1,51 @@
 # Firebase Auth + sincronização offline-first
 
-## Estado desta branch
+## Implementação inicial nesta branch
 
-Esta branch inicia a migração da autenticação local para Firebase Authentication (e-mail/senha) e define as regras de isolamento no Firestore. A configuração do projeto Firebase ainda precisa ser vinculada ao aplicativo; não existe API key, project ID ou arquivo FlutterFire válido no repositório e nenhum valor será inventado.
+- Dependências oficiais `firebase_core`, `firebase_auth` e `cloud_firestore`.
+- Opções Firebase por `--dart-define`, sem credenciais inventadas ou service-account no cliente.
+- Bootstrap assíncrono idempotente.
+- Repositório de contas com cadastro e login por e-mail/senha, reset de senha, sessão Firebase e perfis Firestore.
+- Regras Firestore com isolamento por UID e proteção de papel/status contra autoelevação.
 
-## Arquitetura-alvo
-
-- Firebase Authentication é a identidade única por usuário e mantém a sessão entre instalações.
-- Firestore é o espelho remoto por UID: `profiles/{uid}` e `profiles/{uid}/...`.
-- O armazenamento local atual continua sendo a fonte de escrita imediata para uso offline.
-- Toda mutação local recebe ID estável e timestamp de atualização; uma fila persistente de outbox envia operações pendentes quando a rede voltar.
-- Na inicialização e ao recuperar conectividade, baixar alterações remotas e mesclar por ID estável e `updatedAt`, sem apagar registros locais que ainda não foram enviados.
-- Exclusões devem usar tombstones versionados; não apagar diretamente durante sincronização para evitar ressuscitar dados.
-- Sincronização deve ser por usuário autenticado. Antes de trocar de conta, concluir ou preservar a outbox da conta anterior; nunca enviar dados locais de uma conta para outra.
-- PIN/biometria permanecem como bloqueio local opcional, separados da autenticação da conta.
-
-## Cadastro e aprovação
-
-1. Cadastro cria usuário no Firebase Auth.
-2. Cria `profiles/{uid}` com papel `member` e status `pending`; o próprio usuário não pode escolher papel ou ativar a própria conta.
-3. Um administrador ativo aprova/bloqueia pelo Firestore, protegido por regras.
-4. A primeira conta administradora deve ser promovida por operação administrativa confiável no Firebase Console ou Admin SDK, nunca pelo cliente.
-5. O cliente bloqueia recursos de conta pendente/bloqueada após consultar o perfil e mantém acesso apenas ao modo local explicitamente escolhido.
-
-## Configuração necessária antes de executar
+## Configuração obrigatória do projeto
 
 1. Criar/selecionar um projeto Firebase.
 2. Ativar Authentication > Sign-in method > Email/Password.
 3. Criar o Firestore em modo produção.
-4. Executar `dart pub global activate flutterfire_cli` e `flutterfire configure` para Android (e outras plataformas suportadas).
-5. Confirmar o applicationId Android `com.patryckdias.meuponto`.
-6. Aplicar `firestore.rules` e promover a primeira conta administradora com Admin SDK/Console.
-7. Não commitar chaves de service account, tokens, senhas ou arquivos privados.
+4. Obter os valores públicos do app Android no Firebase Console:
+   - `FIREBASE_API_KEY`
+   - `FIREBASE_PROJECT_ID`
+   - `FIREBASE_MESSAGING_SENDER_ID`
+   - `FIREBASE_APP_ID_ANDROID`
+5. Aplicar as opções no build com `--dart-define` (não incluir service-account, tokens ou senhas).
+6. Aplicar `firestore.rules`.
+7. Promover a primeira conta administradora por Firebase Console/Admin SDK, alterando seu perfil para `role=admin` e `status=active`. O app cliente não pode criar administrador.
+8. Para Web/iOS, configurar também os respectivos APP_ID e validar cada plataforma.
 
-## Widget Android — requisito de implementação
+## Fluxo de conta
 
-O widget precisa executar o registro sem abrir uma Activity. O clique deve chamar um componente Android nativo que:
-- valide a fase esperada e a data/escala contra a mesma regra de domínio;
-- grave a batida local de forma transacional e idempotente;
-- atualize imediatamente RemoteViews;
-- publique o evento na outbox de sincronização;
-- rejeite duplicidade/conflito e mostre o resultado no próprio widget.
+- Cadastro cria usuário no Firebase Auth e perfil `profiles/{uid}` como `member/pending`.
+- Login autentica no Firebase Auth e carrega o perfil remoto.
+- Recuperação usa o e-mail de redefinição do Firebase.
+- A aprovação/bloqueio é controlada por perfil Firestore e regras, não por preferência local.
+- PIN/biometria continuam sendo bloqueio local opcional e separados da identidade online.
 
-O código atual guarda somente rótulo/última batida em SharedPreferences e o clique abre `MainActivity`. Portanto, não é seguro simplesmente adicionar botões ao layout: primeiro é necessário estabelecer uma persistência compartilhada entre Flutter e Android (ou um executor Dart headless com registro idempotente). Até essa camada existir, o widget não deve anunciar sucesso nem registrar dados em um armazenamento paralelo.
+## Offline-first e sincronização (etapa seguinte)
+
+O banco local atual permanece preservado. A sincronização deve ser feita por UID, com outbox persistente, IDs estáveis, timestamps `updatedAt`, tombstones para exclusões e merge determinístico. Não se deve sincronizar dados de um usuário antes de associar os registros locais à conta correta. A troca de conta exige isolamento dos dados locais para impedir vazamento entre UIDs.
+
+## Widget Android (etapa seguinte)
+
+O widget atual abre `MainActivity` e mantém apenas um snapshot visual em SharedPreferences. Não pode ser convertido em registro real adicionando apenas botões: é necessário implementar uma escrita idempotente no mesmo repositório local usado pelo Flutter e atualizar o widget por RemoteViews, sem iniciar Activity. O widget deve publicar o evento na outbox para sincronização posterior. Nenhum sucesso pode ser exibido antes da confirmação da gravação.
 
 ## Critérios de aceite
 
-- Login/cadastro/recuperação de senha com Firebase Auth real.
-- Sessão restaurada após encerrar/reabrir e em outro aparelho.
+- Login/cadastro/reset com Firebase Auth real.
+- Sessão restaurada entre reinicializações e aparelhos.
 - Perfil pending/active/blocked aplicado também por regras remotas.
-- Usuário A não consegue ler/escrever dados do usuário B (testes de regras).
+- Testes de regras impedem usuário A de acessar dados de B.
 - Modo avião permite consultar e registrar localmente.
-- Reconexão sincroniza sem duplicar, perder ou misturar registros.
-- Troca de conta não transfere dados entre UIDs.
-- Widget registra entrada, intervalo, retorno e saída sem iniciar o app, com validação de duplicidade e atualização refletida no app.
+- Reconexão sincroniza sem duplicar/perder registros.
+- Troca de conta não mistura dados entre UIDs.
+- Widget registra as quatro etapas sem abrir o app e reflete a gravação no Flutter.
