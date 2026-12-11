@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profilePath(uid) {
+      return /databases/$(database)/documents/profiles/$(uid);
+    }
+
+    function hasActiveProfile() {
+      return signedIn()
+        && exists(profilePath(request.auth.uid))
+        && get(profilePath(request.auth.uid)).data.status == 'active';
+    }
+
+    function isAdmin() {
+      return hasActiveProfile()
+        && get(profilePath(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /profiles/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'member'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status', 'createdAt'
+        ]);
+      allow update: if isAdmin()
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'role', 'status', 'lastSeenAt']);
+      allow delete: if isAdmin() && resource.data.role != 'admin';
+
+      match /{collection}/{document=**} {
+        allow read, write: if signedIn()
+          && request.auth.uid == uid
+          && hasActiveProfile()
+          && collection in ['workDays', 'settings', 'holidays',
+            'closedMonths', 'entryEdits', 'audit'];
+      }
+    }
+  }
+}
