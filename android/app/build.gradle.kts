@@ -8,11 +8,18 @@ plugins {
 
 val releaseKeysFile = rootProject.file("key.properties")
 val releaseKeys = Properties().apply {
-    if (releaseKeysFile.isFile) releaseKeysFile.inputStream().use { load(it) }
+    if (releaseKeysFile.isFile) {
+        releaseKeysFile.inputStream().use { load(it) }
+        listOf("storeFile", "storePassword", "keyAlias", "keyPassword").forEach { key ->
+            require(!getProperty(key).isNullOrBlank()) {
+                "Missing '$key' in android/key.properties"
+            }
+        }
+    }
 }
 
 android {
-    namespace = "com.example.meu_ponto"
+    namespace = "com.patryckdias.meuponto"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -23,10 +30,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.meu_ponto"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = "com.patryckdias.meuponto"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -46,7 +50,10 @@ android {
 
     buildTypes {
         release {
+            // CI without production secrets emits a QA APK signed with the debug key.
+            // The release workflow requires the production keystore before publishing.
             signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }

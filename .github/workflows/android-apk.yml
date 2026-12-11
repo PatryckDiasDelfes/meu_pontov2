@@ -1,7 +1,12 @@
-name: Android APK
+name: Android QA APK
 
 on:
   push:
+    branches:
+      - main
+      - "release/**"
+      - "quality/**"
+  pull_request:
     branches:
       - main
   workflow_dispatch:
@@ -9,30 +14,48 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-qa-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.44.0"
           channel: stable
-          flutter-version: '3.50.2'
           cache: true
+
+      - name: Show toolchain versions
+        run: |
+          flutter --version
+          dart --version
+          java -version
 
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile
 
-      - name: Build release APK
+      - name: Build QA APK
         run: flutter build apk --release --no-pub
 
-      - name: Upload APK
+      - name: Upload QA APK
         uses: actions/upload-artifact@v4
         with:
-          name: meu-ponto-v2-android-apk
+          name: meu-ponto-v2-qa-${{ github.sha }}
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14

@@ -1,4 +1,4 @@
-package com.example.meu_ponto
+package com.patryckdias.meuponto
 
 import android.content.Intent
 import io.flutter.embedding.android.FlutterFragmentActivity
