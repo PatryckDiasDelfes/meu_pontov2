@@ -83,7 +83,7 @@ void main() {
   });
 
   test(
-    'mês fechado bloqueia exclusão, restauração e alteração de status',
+    'mês fechado bloqueia exclusão, restauração, status e férias',
     () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -91,11 +91,20 @@ void main() {
       final workDays = container.read(workDaysProvider.notifier);
       final date = DateTime(2025, 2, 10);
       final day = await workDays.ensureDate(date);
+      final restoreDay = await workDays.ensureDate(DateTime(2025, 2, 11));
       final result = await workDays.registerPunch(
         type: TimeEntryType.clockIn,
         at: DateTime(2025, 2, 10, 8),
       );
-      final entry = result.entry!;
+      final entryToRestore = TimeEntry(
+        id: 'late-restore',
+        workDayId: restoreDay.id,
+        type: TimeEntryType.clockIn,
+        dateTime: DateTime(2025, 2, 11, 8),
+        createdAt: DateTime(2025, 2, 11, 8),
+        updatedAt: DateTime(2025, 2, 11, 8),
+      );
+      expect(result.entry, isNotNull);
       await db.closeMonth(
         ClosedMonth(
           yearMonth: '2025-02',
@@ -111,20 +120,22 @@ void main() {
         ),
         isNull,
       );
-
-      // Simulate an older UI undo callback arriving after the month was closed.
-      await db.upsertDay(day.copyWith(entries: const []));
-      await workDays.restoreEntry(day, entry);
+      await workDays.restoreEntry(restoreDay, entryToRestore);
       await workDays.updateDayMeta(
         dayId: day.id,
         status: DayStatusKind.absence,
         note: 'Alteração não permitida',
       );
+      await workDays.markVacationRange(
+        DateTime(2025, 2, 10),
+        DateTime(2025, 2, 12),
+      );
 
-      final unchanged = db.dayById(day.id)!;
-      expect(unchanged.entries, isEmpty);
-      expect(unchanged.status, DayStatusKind.normal);
-      expect(unchanged.note, isNull);
+      expect(db.dayById(day.id)!.entries, hasLength(1));
+      expect(db.dayById(restoreDay.id)!.entries, isEmpty);
+      expect(db.dayById(day.id)!.status, DayStatusKind.normal);
+      expect(db.dayById(day.id)!.note, isNull);
+      expect(db.dayByDate(DateTime(2025, 2, 12)), isNull);
       expect(db.isMonthClosed(2025, 2), isTrue);
     },
   );
