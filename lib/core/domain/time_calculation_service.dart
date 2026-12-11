@@ -8,9 +8,9 @@ class TimeCalculationService {
 
   /// Whether a date has a known, positive work expectation.
   ///
-  /// Explicit expectations stored on a work day take precedence. When a
-  /// flexible schedule is configured, legacy weekday rules are not consulted:
-  /// an on-demand or unplanned date must not be reported as a missing punch.
+  /// Explicit date overrides take precedence, followed by expectations
+  /// stored on a work day. With a flexible schedule, legacy weekday rules are
+  /// not consulted: an on-demand date is not a missing-punch expectation.
   bool hasExpectedWork(WorkDay? day, DateTime date, UserSettings settings) {
     if (day?.status.isExempt == true) return false;
 
