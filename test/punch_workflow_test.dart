@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quero_que_voc_desenvolva/core/domain/enums.dart';
+import 'package:quero_que_voc_desenvolva/core/domain/models.dart';
 import 'package:quero_que_voc_desenvolva/core/providers/app_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -80,4 +81,62 @@ void main() {
     expect(result.error, isNotNull);
     expect(db.readAllDays().single.entries.length, 1);
   });
+
+  test(
+    'mês fechado bloqueia exclusão, restauração, status e férias',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final db = await container.read(databaseProvider.future);
+      final workDays = container.read(workDaysProvider.notifier);
+      final date = DateTime(2025, 2, 10);
+      final day = await workDays.ensureDate(date);
+      final restoreDay = await workDays.ensureDate(DateTime(2025, 2, 11));
+      final result = await workDays.registerPunch(
+        type: TimeEntryType.clockIn,
+        at: DateTime(2025, 2, 10, 8),
+      );
+      final entryToRestore = TimeEntry(
+        id: 'late-restore',
+        workDayId: restoreDay.id,
+        type: TimeEntryType.clockIn,
+        dateTime: DateTime(2025, 2, 11, 8),
+        createdAt: DateTime(2025, 2, 11, 8),
+        updatedAt: DateTime(2025, 2, 11, 8),
+      );
+      expect(result.entry, isNotNull);
+      await db.closeMonth(
+        ClosedMonth(
+          yearMonth: '2025-02',
+          closedAt: DateTime(2025, 3, 1),
+          summary: const {},
+        ),
+      );
+
+      expect(
+        await workDays.deleteEntry(
+          dayId: day.id,
+          type: TimeEntryType.clockIn,
+        ),
+        isNull,
+      );
+      await workDays.restoreEntry(restoreDay, entryToRestore);
+      await workDays.updateDayMeta(
+        dayId: day.id,
+        status: DayStatusKind.absence,
+        note: 'Alteração não permitida',
+      );
+      await workDays.markVacationRange(
+        DateTime(2025, 2, 10),
+        DateTime(2025, 2, 12),
+      );
+
+      expect(db.dayById(day.id)!.entries, hasLength(1));
+      expect(db.dayById(restoreDay.id)!.entries, isEmpty);
+      expect(db.dayById(day.id)!.status, DayStatusKind.normal);
+      expect(db.dayById(day.id)!.note, isNull);
+      expect(db.dayByDate(DateTime(2025, 2, 12)), isNull);
+      expect(db.isMonthClosed(2025, 2), isTrue);
+    },
+  );
 }

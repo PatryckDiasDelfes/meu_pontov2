@@ -6,6 +6,34 @@ import 'models.dart';
 class TimeCalculationService {
   const TimeCalculationService();
 
+  /// Whether a date has a known, positive work expectation.
+  ///
+  /// Explicit date overrides take precedence, followed by expectations
+  /// stored on a work day. With a flexible schedule, legacy weekday rules are
+  /// not consulted: an on-demand date is not a missing-punch expectation.
+  bool hasExpectedWork(WorkDay? day, DateTime date, UserSettings settings) {
+    if (day?.status.isExempt == true) return false;
+
+    final flexible = settings.flexibleSchedule;
+    final dateOverride = flexible?.dateOverrideFor(date);
+    if (dateOverride != null) {
+      return dateOverride.kind == ScheduledDayKind.work &&
+          (dateOverride.expectedMinutes ?? 0) > 0;
+    }
+
+    final explicit = day?.expectedWork;
+    if (explicit != null) return explicit > Duration.zero;
+
+    if (flexible == null) {
+      final legacy = settings.scheduleFor(date);
+      return legacy.isWorkDay && legacy.expectedWork > Duration.zero;
+    }
+
+    final scheduled = flexible.resolve(date);
+    return scheduled?.kind == ScheduledDayKind.work &&
+        (scheduled?.expectedMinutes ?? 0) > 0;
+  }
+
   Duration expectedFor(WorkDay day, UserSettings settings) {
     final flexible = settings.flexibleSchedule;
     final explicit = flexible?.dateOverrideFor(day.date);

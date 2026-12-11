@@ -53,7 +53,6 @@ class _MonthCloseScreenState extends ConsumerState<MonthCloseScreen> {
     for (var d = 1; d <= last.day; d++) {
       final date = DateTime(_month.year, _month.month, d);
       if (date.isAfter(DateTime.now().dateOnly)) continue;
-      if (!settings.scheduleFor(date).isWorkDay) continue;
       WorkDay? day;
       for (final x in monthDays) {
         if (x.dateOnly == date) {
@@ -61,6 +60,7 @@ class _MonthCloseScreenState extends ConsumerState<MonthCloseScreen> {
           break;
         }
       }
+      if (!calc.hasExpectedWork(day, date, settings)) continue;
       if (day == null || day.entryOf(TimeEntryType.clockIn) == null) {
         if (day?.status.isExempt != true) {
           missing.add(date.asBrDate);
