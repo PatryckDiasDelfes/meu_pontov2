@@ -13,10 +13,17 @@ class TimeCalculationService {
   /// an on-demand or unplanned date must not be reported as a missing punch.
   bool hasExpectedWork(WorkDay? day, DateTime date, UserSettings settings) {
     if (day?.status.isExempt == true) return false;
+
+    final flexible = settings.flexibleSchedule;
+    final dateOverride = flexible?.dateOverrideFor(date);
+    if (dateOverride != null) {
+      return dateOverride.kind == ScheduledDayKind.work &&
+          (dateOverride.expectedMinutes ?? 0) > 0;
+    }
+
     final explicit = day?.expectedWork;
     if (explicit != null) return explicit > Duration.zero;
 
-    final flexible = settings.flexibleSchedule;
     if (flexible == null) {
       final legacy = settings.scheduleFor(date);
       return legacy.isWorkDay && legacy.expectedWork > Duration.zero;
