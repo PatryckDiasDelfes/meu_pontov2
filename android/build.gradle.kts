@@ -1,3 +1,5 @@
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
+
 allprojects {
     repositories {
         google()
@@ -17,6 +19,12 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+    plugins.withId("com.android.library") {
+        // Older Flutter plugins can declare a lower SDK than their dependencies require.
+        extensions.getByType<LibraryAndroidComponentsExtension>().finalizeDsl { library ->
+            if ((library.compileSdk ?: 0) < 36) library.compileSdk = 36
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {
