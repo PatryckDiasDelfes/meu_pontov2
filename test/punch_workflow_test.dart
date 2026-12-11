@@ -81,10 +81,8 @@ void main() {
     expect(result.error, isNotNull);
     expect(db.readAllDays().single.entries.length, 1);
   });
-}
 
-
-test('mês fechado bloqueia exclusão, restauração e alteração de status', () async {
+  test('mês fechado bloqueia exclusão, restauração e alteração de status', () async {
   final container = ProviderContainer();
   addTearDown(container.dispose);
   final db = await container.read(databaseProvider.future);
@@ -126,4 +124,5 @@ test('mês fechado bloqueia exclusão, restauração e alteração de status', (
   expect(unchanged.status, DayStatusKind.normal);
   expect(unchanged.note, isNull);
   expect(db.isMonthClosed(2025, 2), isTrue);
-});
+  });
+}
